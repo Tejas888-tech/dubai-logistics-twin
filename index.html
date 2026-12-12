@@ -102,16 +102,25 @@ select{width:100%;padding:8px 10px;border-radius:8px;background:#15181c;border:1
   </header>
   <div id="bodyOps">
     <div id="opsTime"></div>
-    <nav id="tabs"><button id="hubsTab" aria-pressed="true">Freight hubs</button><button id="fleetTab" aria-pressed="false">Fleet</button></nav>
+    <nav id="tabs"><button id="hubsTab" aria-pressed="true">Hubs</button><button id="airTab" aria-pressed="false">Air cargo</button><button id="fleetTab" aria-pressed="false">Vehicles</button></nav>
     <section id="hubsPane">
       <div id="hubList"></div>
       <div class="reading">
         <small>NEARBY ROAD · TOMTOM</small>
         <div id="speed" role="status">Checking road conditions…</div>
-        <div id="stamp"></div>
+        <div id="stamp"></div><details id="eventsPanel"><summary id="incidents">Road incidents</summary><div id="reports"></div></details>
       </div>
     </section>
+    <section id="airPane" hidden>
+      <small>DUBAI · CARGO OPERATORS</small>
+      <p id="airStatus" role="status">Checking aircraft reports…</p>
+      <div id="airList"></div>
+      <p>Last reported ground positions and flight projections within 22 nautical miles of central Dubai. Matches use operator callsigns or known freighter registrations. Cargo contents are unknown.</p>
+      <a href="https://www.adsb.lol/" target="_blank" rel="noopener">ADS-B data © adsb.lol</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>
+    </section>
     <section id="fleetPane" hidden>
+      <small>ROAD VEHICLES · GPS</small>
+      <div id="types"></div>
       <div id="summary"></div>
       <div id="vehicles"></div>
       <button class="primary" id="importGps">Open fleet CSV</button>
@@ -236,7 +245,7 @@ const C={target:new THREE.Vector3(),pose:{x:0,z:0,dist:1800,az:322,tilt:40},goal
   if(this.fly){const f=this.fly;f.t=Math.min(1,f.t+dt/f.T);const e=Ed(f.t),m=(p,q)=>p+(q-p)*e;n.x=m(f.a.x,f.b.x);n.z=m(f.a.z,f.b.z);n.az=m(f.a.az,f.b.az);n.tilt=m(f.a.tilt,f.b.tilt);
    n.dist=Math.exp(m(Math.log(f.a.dist),Math.log(f.b.dist)))+Math.sin(f.t*Math.PI)**2*f.hop;if(f.t>=1)this.fly=null;Object.assign(t,f.b)}
   else{if(follow){const p=follow.get();t.x=p.x;t.z=p.z;this.fb=Math.min(1,this.fb+dt*.7)}
-   t.x=clp(t.x,-32000,32000);t.z=clp(t.z,-32000,32000);
+   t.x=clp(t.x,-36500,36500);t.z=clp(t.z,-36500,36500);
    const r=1-Math.exp(-dt*9),i=follow?1-Math.exp(-dt*(2+10*this.fb)):this.mode==='pan'?1:1-Math.exp(-dt*6);
    n.x+=(t.x-n.x)*i;n.z+=(t.z-n.z)*i;n.dist*=Math.exp((Math.log(t.dist)-Math.log(n.dist))*r);n.az+=(t.az-n.az)*r;n.tilt+=(t.tilt-n.tilt)*r}
   const fy=follow?follow.get().y:this.gy;this.fy+=(fy-this.fy)*(1-Math.exp(-dt*4));this.place()}};

@@ -3,6 +3,11 @@ function setupLogistics({city, roads, camera, move, key, home}) {
   const [lat0,lon0,north,east] = city.o;
   const clock = new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Dubai'});
   const hubs = [];
+  let airMode=false, planes=[], lastSnapshot=0, selectedType='';
+  const types={
+    bike:'Courier bike',van:'Delivery van',pickup:'Pickup',box:'Box truck',
+    reefer:'Refrigerated',flatbed:'Flatbed',container:'Container truck',tanker:'Tanker',other:'Other'
+  };
   let fleet = [], fleetMode = false, selected, request, fileSession = 0, timer;
   const list = [
     ['DXB','Emirates SkyCargo','Air freight · DXB', 'Emirates SkyCargo'],
@@ -43,16 +48,16 @@ function setupLogistics({city, roads, camera, move, key, home}) {
   }
   function choose(item,zoom){
     selected=item;
-    for(const point of [...hubs,...fleet]){
+    for(const point of [...hubs,...fleet,...planes]){
       point.row.setAttribute('aria-pressed',String(point===item));
       point.marker.className='loc'+(point===item?' active':'')+(point.vehicle?' vehicle':'');
     }
     if(!item)return;
     if(zoom){
-      move(item.x,item.y,item.vehicle?650:1450);
+      move(item.x,item.y,item.air?4800:item.vehicle?300:1450);
       if(innerWidth<721)collapse(true);
     }
-    if(!item.vehicle)readRoad();
+    if(!item.vehicle&&!airMode)readRoad();
   }
   el('traffic-flow')?.addEventListener('change',()=>setTimeout(readRoad,0));
   let previousKey=key();
@@ -67,21 +72,28 @@ function setupLogistics({city, roads, camera, move, key, home}) {
     el('fold').setAttribute('aria-label',collapsed?'Expand panel':'Collapse panel');
   }
   el('fold').onclick=()=>collapse(!el('bodyOps').hidden);
-  function mode(showFleet){
+  function mode(showFleet,showAir=false){
+    airMode=showAir;
+    el('airTab').setAttribute('aria-pressed',String(showAir));
+    el('airPane').hidden=!showAir;
+    if(showAir)refreshAir();
     fleetMode=showFleet;
     el('fleetTab').setAttribute('aria-pressed',String(showFleet));
-    el('hubsTab').setAttribute('aria-pressed',String(!showFleet));
-    el('hubsPane').hidden=showFleet;
+    el('hubsTab').setAttribute('aria-pressed',String(!showFleet&&!showAir));
+    el('hubsPane').hidden=showFleet||showAir;
     el('fleetPane').hidden=!showFleet;
-    choose(showFleet?fleet[0]:hubs[0],false);
+    choose(showAir?planes[0]:showFleet?filtered()[0]:hubs[0],false);
   }
+  el('airTab').onclick=()=>mode(false,true);
   el('fleetTab').onclick=()=>mode(true);
   el('hubsTab').onclick=()=>mode(false);
 
   async function readRoad(){
     request?.abort();
     el('stamp').textContent='';
-    if(!selected || fleetMode)return;
+    el('reports').replaceChildren();
+    el('incidents').textContent='Road incidents';
+    if(!selected || fleetMode || airMode)return;
     const apiKey=key();
     if(!apiKey){el('speed').textContent='Enable traffic in Layers';return;}
     let best=Infinity,point;
@@ -97,6 +109,7 @@ function setupLogistics({city, roads, camera, move, key, home}) {
     el('speed').textContent='Checking nearby road…';
     const controller=new AbortController();
     request=controller;
+    incidents(selected,controller,apiKey);
     const timeout=setTimeout(()=>controller.abort(),12000);
     try{
       const url=new URL('https://api.tomtom.com/traffic/services/4/flowSegmentData/absolute/14/json');
@@ -113,8 +126,12 @@ function setupLogistics({city, roads, camera, move, key, home}) {
       if(request===controller)el('speed').textContent='Road speed unavailable';
     }finally{clearTimeout(timeout);}
   }
-  setInterval(()=>{if(!document.hidden&&!fleetMode)readRoad();},120000);
+  setInterval(()=>{if(!document.hidden&&!fleetMode&&!airMode)readRoad();},120000);
   function updateTimes(){
+    if(lastSnapshot){
+      const age=Math.max(0,Math.floor((Date.now()-lastSnapshot)/60000));
+      el('airStatus').textContent=(age>=10?'Stale · ':'')+planes.length+' matches · '+clock.format(lastSnapshot)+' GST · '+age+' min ago';
+    }
     el('opsTime').textContent=clock.format(new Date())+' GST  ·  '+new Date().toLocaleDateString('en-GB',{timeZone:'Asia/Dubai',weekday:'long',day:'numeric',month:'short'});
     let stale=0,moving=0;
     for(const item of fleet){
@@ -122,7 +139,7 @@ function setupLogistics({city, roads, camera, move, key, home}) {
       const old=age>300;
       if(old)stale++;
       else if(item.speed>0)moving++;
-      item.subtitle.textContent=item.speed+' km/h · '+(old?'Stale · '+new Date(item.time).toLocaleString('en-GB',{timeZone:'Asia/Dubai'})+' GST':age+'s ago');
+      item.subtitle.textContent=types[item.type]+' · '+item.speed+' km/h · '+(old?'Stale · '+new Date(item.time).toLocaleString('en-GB',{timeZone:'Asia/Dubai'})+' GST':age+'s ago');
       item.marker.style.opacity=old?'.65':'1';
     }
     el('summary').textContent=fleet.length?fleet.length+' vehicles · '+moving+' moving · '+stale+' stale':'No GPS data connected';
@@ -133,28 +150,36 @@ function setupLogistics({city, roads, camera, move, key, home}) {
     for(const item of fleet)item.marker.remove();
     el('vehicles').replaceChildren();
     fleet=items;
-    for(const item of fleet)makeRow(item,el('vehicles'));
-    if(fleetMode)choose(fleet.find(p=>p.name===last)||fleet[0],false);
+    for(const item of fleet){
+      makeRow(item,el('vehicles'));
+      item.marker.textContent=types[item.type]+' · '+item.name;
+      item.row.hidden=Boolean(selectedType&&item.type!==selectedType);
+    }
+    drawTypes();
+    if(fleetMode)choose(filtered().find(p=>p.name===last)||filtered()[0],false);
     updateTimes();
   }
   async function loadFile(file,session,watch){
     if(file.size>1000000)throw Error('CSV must be under 1 MB.');
     const lines=(await file.text()).trim().split(/\r?\n/);
     if(session!==fileSession)return;
-    if(lines.shift().trim()!=='id,lat,lon,speed_kmh,updated_at')throw Error('Use the column headers in the CSV template.');
+    const header=lines.shift().trim();
+    const typed=header==='id,lat,lon,speed_kmh,updated_at,type';
+    if(!typed&&header!=='id,lat,lon,speed_kmh,updated_at')throw Error('Use the column headers in the CSV template.');
     const items=new Map();
     for(const [index,line] of lines.entries()){
       if(!line.trim())continue;
       const fields=line.split(',').map(v=>v.trim());
-      const [name,lat,lon,speed,stamp]=fields;
+      const [name,lat,lon,speed,stamp,rawType='other']=fields;
+      const type=Object.hasOwn(types,rawType.toLowerCase())?rawType.toLowerCase():'other';
       const time=Date.parse(stamp);
-      if(fields.length!==5||fields.some(v=>!v)||name.length>40||!(lat>=24.91&&lat<=25.46&&lon>=54.97&&lon<=55.59&&speed>=0&&speed<=250)||!Number.isFinite(time)||!/(Z|[+-]\d\d:\d\d)$/i.test(stamp)||time>Date.now()+60000)throw Error('Check CSV row '+(index+2)+' for coordinates, speed and timestamp with timezone.');
-      if(!items.has(name)||items.get(name).time<time)items.set(name,{name,time,speed:+speed,vehicle:true,code:'GPS',x:(lon-lon0)*east,y:(lat-lat0)*north,height:3});
+      if(fields.length!==(typed?6:5)||fields.some(v=>!v)||name.length>40||!(lat>=24.91&&lat<=25.46&&lon>=54.97&&lon<=55.59&&speed>=0&&speed<=250)||!Number.isFinite(time)||!/(Z|[+-]\d\d:\d\d)$/i.test(stamp)||time>Date.now()+60000)throw Error('Check CSV row '+(index+2)+' for coordinates, speed and timestamp with timezone.');
+      if(!items.has(name)||items.get(name).time<time)items.set(name,{name,time,speed:+speed,vehicle:true,type,code:type.slice(0,3).toUpperCase(),x:(lon-lon0)*east,y:(lat-lat0)*north,height:3});
     }
     if(!items.size||items.size>500)throw Error('Use 1–500 vehicles.');
     const first=!fleet.length;
     renderFleet([...items.values()]);
-    if(first&&fleetMode)move(fleet[0].x,fleet[0].y,1100);
+    if(first&&fleetMode&&selected)move(selected.x,selected.y,1100);
     el('gpsInfo').textContent=(watch?'Watching local CSV · 15s refresh':'CSV snapshot')+' · Read '+clock.format(new Date())+' GST. Positions older than 5 minutes are stale.';
   }
   function connect(getFile,watch){
@@ -187,6 +212,81 @@ function setupLogistics({city, roads, camera, move, key, home}) {
     renderFleet([]);
     el('gpsInfo').textContent='Fleet cleared. Open a CSV to load positions.';
   };
+  function filtered(){
+    return fleet.filter(item=>!selectedType||item.type===selectedType);
+  }
+  function drawTypes(){
+    el('types').replaceChildren();
+    for(const [value,label] of Object.entries({'':'All vehicles',...types})){
+      const button=document.createElement('button');
+      const count=fleet.filter(p=>!value||p.type===value).length;
+      button.textContent=label+' · '+count;
+      button.setAttribute('aria-pressed',String(selectedType===value));
+      button.onclick=()=>{
+        selectedType=value;
+        for(const p of fleet)p.row.hidden=Boolean(value&&p.type!==value);
+        drawTypes();
+        choose(filtered()[0],true);
+      };
+      el('types').append(button);
+    }
+  }
+  drawTypes();
+  let fetchingAir=false;
+  async function refreshAir(){
+    if(fetchingAir||document.hidden||!airMode)return;
+    fetchingAir=true;
+    try{
+      const result=await fetch('https://raw.githubusercontent.com/Tejas888-tech/dubai-logistics-twin/air-data/freight.json',{cache:'no-cache',signal:AbortSignal.timeout(12000)});
+      if(!result.ok)throw Error();
+      const snapshot=await result.json();
+      if(!Array.isArray(snapshot.aircraft)||!Number.isFinite(snapshot.now))throw Error();
+      if(snapshot.now<=lastSnapshot)return;
+      lastSnapshot=snapshot.now;
+      const previous=selected?.name;
+      for(const item of planes)item.marker.remove();
+      el('airList').replaceChildren();
+      planes=snapshot.aircraft.map(a=>{
+        const item={air:true,vehicle:true,name:a.flight,code:'AIR',x:(a.lon-lon0)*east,y:(a.lat-lat0)*north,height:0,
+          kind:a.operator+' · '+a.model+' · '+a.altitude+' · '+(a.speed===null?'Speed unavailable':a.speed+' km/h')+' · '+clock.format(a.time)+' GST'};
+        makeRow(item,el('airList'));
+        item.marker.textContent='✈ '+a.flight+' · '+clock.format(a.time);
+        return item;
+      });
+      if(!planes.length)el('airList').textContent='No matching cargo operators in this report.';
+      if(airMode)choose(planes.find(p=>p.name===previous)||planes[0],false);
+      updateTimes();
+    }catch{
+      if(!lastSnapshot)el('airStatus').textContent='Aircraft feed unavailable. Retrying in 60 seconds.';
+    }finally{fetchingAir=false;}
+  }
+  setInterval(refreshAir,60000);
+  async function incidents(hub,controller,apiKey){
+    const lat=lat0+hub.y/north,lon=lon0+hub.x/east;
+    const url=new URL('https://api.tomtom.com/traffic/services/5/incidentDetails');
+    url.search=new URLSearchParams({key:apiKey,bbox:[lon-.015,lat-.0135,lon+.015,lat+.0135].map(n=>n.toFixed(6)).join(','),
+      fields:'{incidents{geometry{coordinates},properties{events{description},from,to,delay}}}',language:'en-GB',timeValidityFilter:'present'});
+    el('incidents').textContent='Checking road incidents…';
+    try{
+      const response=await fetch(url,{signal:AbortSignal.timeout(12000),cache:'no-store'});
+      if(!response.ok)throw Error();
+      const {incidents:rows}=await response.json();
+      if(request!==controller)return;
+      if(!Array.isArray(rows))throw Error();
+      el('incidents').textContent=rows.length+' road reports · 3 km area';
+      for(const {properties:p,geometry} of rows.sort((a,b)=>(b.properties.delay||0)-(a.properties.delay||0))){
+        const button=document.createElement('button');
+        button.textContent=[p.events?.[0]?.description||'Traffic incident',p.from,p.to,p.delay>0?Math.ceil(p.delay/60)+' min delay':''].filter(Boolean).join(' · ');
+        const [lng,lat]=geometry?.coordinates?.flat(Infinity)||[];
+        if(Number.isFinite(lng)&&Number.isFinite(lat))button.onclick=()=>move((lng-lon0)*east,(lat-lat0)*north,850);
+        else button.disabled=true;
+        el('reports').append(button);
+      }
+    }catch{
+      if(request===controller)el('incidents').textContent='Road reports unavailable';
+    }
+  }
+
   for(const hub of hubs)makeRow(hub,el('hubList'));
   if(home&&hubs.length)home(hubs[0]);
   choose(hubs[0],false);
@@ -196,8 +296,10 @@ function setupLogistics({city, roads, camera, move, key, home}) {
   return function drawMarkers(){
     camera.updateMatrixWorld();
     const occupied=[];
-    const points=fleetMode?fleet:hubs;
-    for(const p of fleetMode?hubs:fleet)p.marker.hidden=true;
+    const points=airMode?planes:fleetMode?filtered():hubs;
+    for(const p of hubs)if(airMode||fleetMode)p.marker.hidden=true;
+    for(const p of planes)if(!airMode)p.marker.hidden=true;
+    for(const p of fleet)if(!fleetMode||p.row.hidden)p.marker.hidden=true;
     for(const p of [selected,...points.filter(p=>p!==selected)]){
       if(!p)continue;
       position.set(p.x,p.height+8,-p.y).project(camera);
