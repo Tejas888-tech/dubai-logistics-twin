@@ -1,0 +1,30 @@
+name: Dubai air freight positions
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '3-58/5 * * * *'
+permissions:
+  contents: write
+concurrency: dubai-air-data
+jobs:
+  positions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read public aircraft reports
+        run: node air-data.cjs
+      - name: Update public freight snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          endpoint="repos/$GITHUB_REPOSITORY/contents/freight.json"
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/air-data" --silent; then
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/heads/air-data -f sha="$GITHUB_SHA" --silent
+          fi
+          previous=$(gh api "$endpoint?ref=air-data" --jq .sha 2>/dev/null || true)
+          args=()
+          if [ -n "$previous" ]; then args+=(-f sha="$previous"); fi
+          gh api --method PUT "$endpoint" -f branch=air-data -f message="Refresh Dubai freight positions" -f content="$(base64 -w0 freight.json)" "${args[@]}" --silent
