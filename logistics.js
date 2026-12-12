@@ -142,8 +142,8 @@ function setupLogistics({city, roads, camera, move, key, home}) {
       item.subtitle.textContent=types[item.type]+' · '+item.speed+' km/h · '+(old?'Stale · '+new Date(item.time).toLocaleString('en-GB',{timeZone:'Asia/Dubai'})+' GST':age+'s ago');
       item.marker.style.opacity=old?'.65':'1';
     }
-    el('summary').textContent=fleet.length?fleet.length+' vehicles · '+moving+' moving · '+stale+' stale':'No GPS data connected';
-    el('resetGps').hidden=!fleet.length;
+    el('summary').textContent=fleet.length?fleet.length+' vehicles · '+moving+' moving · '+stale+' stale':remote?'No vehicle positions received':'No GPS data connected';
+    el('resetGps').hidden=!fleet.length&&!remote;
   }
   function renderFleet(items){
     const last=selected?.name;
@@ -176,17 +176,63 @@ function setupLogistics({city, roads, camera, move, key, home}) {
       if(fields.length!==(typed?6:5)||fields.some(v=>!v)||name.length>40||!(lat>=24.91&&lat<=25.46&&lon>=54.97&&lon<=55.59&&speed>=0&&speed<=250)||!Number.isFinite(time)||!/(Z|[+-]\d\d:\d\d)$/i.test(stamp)||time>Date.now()+60000)throw Error('Check CSV row '+(index+2)+' for coordinates, speed and timestamp with timezone.');
       if(!items.has(name)||items.get(name).time<time)items.set(name,{name,time,speed:+speed,vehicle:true,type,code:type.slice(0,3).toUpperCase(),x:(lon-lon0)*east,y:(lat-lat0)*north,height:3});
     }
-    if(!items.size||items.size>500)throw Error('Use 1–500 vehicles.');
+    if((!remote&&!items.size)||items.size>500)throw Error('Use up to 500 vehicles per feed.');
     const first=!fleet.length;
     renderFleet([...items.values()]);
     if(first&&fleetMode&&selected)move(selected.x,selected.y,1100);
     el('gpsInfo').textContent=(watch?'Watching local CSV · 15s refresh':'CSV snapshot')+' · Read '+clock.format(new Date())+' GST. Positions older than 5 minutes are stale.';
   }
-  function connect(getFile,watch){
+  let remote=false;
+  const feed=document.createElement('details');
+  feed.innerHTML=`<summary style="cursor:pointer;color:#8ef3de;padding:8px 0">Connect automatic GPS feed</summary>
+    <form><label>Public HTTPS feed URL<input required type="url" placeholder="https://…" style="display:block;box-sizing:border-box;width:100%;padding:9px;margin:8px 0"></label>
+    <button class="primary">Connect · refresh every 15s</button></form>
+    <p>Use a public, browser-readable feed without keys. CSV template or JSON array of up to 500 records with id, lat, lon, speed_kmh, updated_at (ISO with timezone) and type. Only this tab connects.</p>`;
+  el('summary').after(feed,el('gpsInfo'));
+  el('gpsInfo').textContent='No citywide vehicle GPS feed available. Road colours show traffic speeds. Connect a fleet feed or open a CSV.';
+  async function readFeed(url){
+    const r=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
+    if(!r.ok)throw Error('Feed HTTP '+r.status);
+    if(Number(r.headers.get('content-length'))>1000000)throw Error('Feed exceeds 1 MB.');
+    const body=(await r.text()).trim();
+    if(body.length>1000000)throw Error('Feed exceeds 1 MB.');
+    if(!/^[\[{]/.test(body))return new Blob([body]);
+    let data;
+    try{data=JSON.parse(body);}catch{throw Error('Invalid JSON.');}
+    const rows=Array.isArray(data)?data:data?.vehicles;
+    if(!Array.isArray(rows))throw Error('Expected a vehicle array.');
+    const fields=['id','lat','lon','speed_kmh','updated_at','type'];
+    return new Blob([[fields.join(','),...rows.map(row=>fields.map(k=>{
+      const v=row?.[k]??(k==='type'?'other':'');
+      if(!['string','number'].includes(typeof v)||/[,\r\n]/.test(v))throw Error('Invalid vehicle field.');
+      return v;
+    }).join(','))].join('\n')]);
+  }
+  feed.querySelector('form').onsubmit=e=>{
+    e.preventDefault();
+    let url;
+    try{url=new URL(feed.querySelector('input').value);}catch{}
+    if(url?.protocol!=='https:'||url.username||url.password||url.search||url.hash){
+      el('gpsInfo').textContent='Use a public HTTPS URL without credentials, query or fragment.';
+      return;
+    }
+    feed.open=false;
+    connect(()=>readFeed(url),true,true);
+  };
+  function connect(getFile,watch,online=false){
     clearTimeout(timer);
+    if(remote||online){selectedType='';renderFleet([]);}
+    remote=online;
+    updateTimes();
+    el('gpsInfo').textContent=online?'Connecting to GPS feed…':'Reading CSV…';
     const session=++fileSession;
     async function refresh(){
-      try{await loadFile(await getFile(),session,watch);}
+      try{
+        if(!online||!document.hidden){
+          await loadFile(await getFile(),session,watch);
+          if(online&&session===fileSession)el('gpsInfo').textContent='GPS feed · '+clock.format(Date.now())+' GST · 15s refresh · Reports over 5 min old are stale.';
+        }
+      }
       catch(error){if(session===fileSession)el('gpsInfo').textContent='Read failed. '+error.message+(fleet.length?' Showing previous positions.':'');}
       if(session===fileSession&&watch)timer=setTimeout(refresh,15000);
     }
@@ -208,6 +254,8 @@ function setupLogistics({city, roads, camera, move, key, home}) {
   };
   el('resetGps').onclick=()=>{
     ++fileSession;
+    remote=false;
+    feed.querySelector('input').value='';
     clearTimeout(timer);
     renderFleet([]);
     el('gpsInfo').textContent='Fleet cleared. Open a CSV to load positions.';
