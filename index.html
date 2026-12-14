@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>DUBAI LOGISTIC</title>
-<meta name="description" content="Explore road traffic, speeds and incident reports across 11 Dubai areas.">
+<meta name="description" content="Explore road traffic, speeds and incident reports across 12 Dubai areas.">
 <meta property="og:title" content="DUBAI LOGISTIC">
 <meta name="theme-color" content="#09282e">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -33,7 +33,7 @@ main{min-width:0;position:relative;background:#bcd4d8}#map{position:absolute;ins
 <body>
 <aside>
 <h1><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#8af3d4"/><path d="M9 31L16 9M31 31L24 9M20 10V15M20 19V23M20 27V32" fill="none" stroke="#09282e" stroke-width="3"/></svg>DUBAI LOGISTIC</h1>
-<div class="row"><label for="area">Road traffic · 11 areas</label><span id="time"></span></div>
+<div class="row"><label for="area">Road traffic · 12 areas</label><span id="time"></span></div>
 <select id="area"></select>
 <p>Choose an area or tap a road to check traffic nearby.</p>
 <div id="error" role="alert" hidden></div>
@@ -47,8 +47,8 @@ main{min-width:0;position:relative;background:#bcd4d8}#map{position:absolute;ins
 <details id="incidents" open><summary id="count">Checking road incidents…</summary><div id="events"></div></details>
 <footer><small>Live roads only</small>
 <p>Speeds describe the highlighted road segment. They do not identify trucks, vans or drivers. Checks repeat every two minutes while this page is visible.</p>
-<a href="simulation.html">Explore the 3D simulation ↗</a>
-<p>Simulated vehicles in Downtown and Garhoud only.</p>
+<a id="sim" href="simulation.html">Explore the 3D simulation ↗</a>
+<p>Simulated vehicles in Downtown, Garhoud and Dubai Knowledge Park.</p>
 </footer>
 </aside>
 <main><div id="map" aria-label="Dubai traffic map"></div>
@@ -62,7 +62,7 @@ const zones=[
  ['Dubai South',24.91444,55.16151],['Al Maktoum Airport · access roads',24.8966,55.1464],
  ['Dubai Industrial City',24.84825,55.07727],['Dubai Investment Park',24.9821,55.16461],
  ['Ras Al Khor',25.1833,55.357],['Al Quoz',25.1398,55.2277],
- ['Dubai Logistics City',24.89951,55.11923],['Downtown Dubai',25.193,55.278],['Garhoud · DXB',25.249,55.352]
+ ['Dubai Logistics City',24.89951,55.11923],['Downtown Dubai',25.193,55.278],['Garhoud · DXB',25.249,55.352],['Dubai Knowledge Park · DKP',25.103816,55.16205]
 ];
 const el=id=>document.getElementById(id);
 const local=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'Asia/Dubai'});
@@ -167,8 +167,11 @@ function selectPoint(lat,lng,custom=false){
  point=[+lat.toFixed(6),+lng.toFixed(6)];
  el('where').textContent=custom?'Tapped road · nearby':'Area · nearby road';
  if(custom)el('area').value='pin';
+ const dkp=lat>=25.094&&lat<=25.113&&lng>=55.154&&lng<=55.176;
+ el('sim').href=dkp?'simulation.html?area=dkp':el('area').value==='9'?'simulation.html#60,42,2400,25,48':'simulation.html';
+ el('sim').textContent=dkp?'See simulated vehicles in DKP ↗':'Explore the 3D simulation ↗';
  if(map){
-   if(!custom)map.setView(point,14);
+   if(!custom)map.setView(point,dkp?16:14);
    locationPin.setLatLng(point);
  }
  const u=new URL(location.href);u.hash='';u.searchParams.set('area',custom?'pin':el('area').value);

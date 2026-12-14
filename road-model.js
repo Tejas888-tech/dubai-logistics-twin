@@ -3,8 +3,12 @@ function setupLogistics({city,roads,camera,point,centre,move,key,home}){
  const clock=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Dubai'});
  const kinds=['Courier bike','Delivery van','Pickup','Box truck','Refrigerated','Flatbed','Container truck','Tanker'];
  const colors=['#f9dc66','#60ece0','#b3caff','#ff9862','#83d9ff','#dcadff','#fb8391','#a6e584'];
- const areas=[{x:0,y:0,id:'west'},{x:7600,y:6300,id:'east'}];
- const region=x=>+(x>4000);
+ const areas=[{x:0,y:0,id:'west'},{x:7600,y:6300,id:'east'},{x:-11679.8,y:-9886,id:'dkp'}];
+ const region=x=>x< -7000?2:+(x>4000);
+ function describeArea(i){
+   el('areaName').textContent=['Downtown Dubai','Garhoud · DXB','Dubai Knowledge Park'][i];
+   el('roadsLink').href='./index.html?area='+[9,10,11][i];
+ }
  const outgoing=new Map(), units=[];
  function add(node,edge,dir){
    if(!outgoing.has(node))outgoing.set(node,[]);
@@ -24,9 +28,10 @@ function setupLogistics({city,roads,camera,point,centre,move,key,home}){
    const distance=e=>(e.f[0]-z.x)**2+(e.f[1]-z.y)**2;
    const nearest=z.pool.filter(e=>e.c<=3&&e.nm>=0).sort((a,b)=>distance(a)-distance(b))[0]||z.pool[0];
    if(!nearest)continue;
+   if(i===2)z.name='Al Burooj Street';else{
    [z.x,z.y]=point(nearest,nearest.L/2,[]);
-   z.name=city.names[nearest.nm]||'Nearby road';
-   for(let j=0;j<192;j++){
+   z.name=city.names[nearest.nm]||'Nearby road';}
+   for(let j=0;j<(i===2?96:192);j++){
      const u={area:i,type:j%8,factor:.77+Math.random()*.22,p:[]};
      spawn(u);units.push(u);
    }
@@ -76,11 +81,11 @@ function setupLogistics({city,roads,camera,point,centre,move,key,home}){
    lastKey=key();areas.forEach(sample);reports();panel();
  }
  function area(i){
-   active=i;
+   active=i;describeArea(i);
    areas.forEach((z,n)=>el(z.id).setAttribute('aria-pressed',String(n===i)));
    reports();panel();
  }
- areas.forEach((z,i)=>el(z.id).onclick=()=>{focus=null;move(z.x,z.y,2400);if(active!==i)area(i);});
+ areas.forEach((z,i)=>el(z.id).onclick=()=>{focus=null;move(z.x,z.y,i===2?1500:2400);if(active!==i)area(i);});
  function toggle(){el('showModel').textContent=visible?'Hide estimates':'Show estimates';}
  for(const [i,name] of ['All road vehicles',...kinds].entries()){
    const btn=document.createElement('button');
@@ -155,7 +160,7 @@ function setupLogistics({city,roads,camera,point,centre,move,key,home}){
    if(t===4)ctx.fillRect(-4,-1,3,2);
    ctx.restore();
  }
- home?.(areas[1]);active=region(centre().x);
+ home?.(areas[new URLSearchParams(location.search).get('area')==='dkp'?2:1]);active=region(centre().x);describeArea(active);
  areas.forEach((z,i)=>el(z.id).setAttribute('aria-pressed',String(i===active)));
  setTimeout(refresh,150);
  setInterval(refresh,120000);
