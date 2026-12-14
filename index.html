@@ -29,6 +29,18 @@ main{min-width:0;position:relative;background:#bcd4d8}#map{position:absolute;ins
 .leaflet-popup-content{color:#0b363d;font-size:14px}.leaflet-control-attribution{font-size:10px}
 @media(max-width:760px){body{display:flex;flex-direction:column;overflow:hidden}main{order:-1;height:45%;flex-shrink:0}aside{padding:14px 17px;flex:1;min-height:0}h1{font-size:20px;margin:0 0 8px}h1 svg{width:28px}.card{margin-top:10px;padding:11px}#speed{font-size:25px;margin:4px 0}#key{bottom:18px;left:6px;padding:6px 9px}#incidents{max-height:none}#events{max-height:180px;overflow:auto}select{font-size:16px}}
 @media(max-height:530px) and (orientation:landscape){body{display:grid;grid-template-columns:295px 1fr}main{order:1;height:100%}}
+#gps{border:1px solid #486263;border-radius:12px;padding:12px 14px;margin:13px 0;background:#102e35}
+#gps strong{font-size:14px;display:block;color:#f1d798}
+#gps p{margin:4px 0 0}
+#gps small{display:block;margin-bottom:5px}
+#views{position:absolute;top:10px;left:10px;z-index:610;background:#08242cf5;border-radius:12px;padding:4px;box-shadow:0 3px 15px #0003}
+#views button{font-size:13px;font-weight:650;background:transparent;border:none;padding:9px 13px}
+#views button[aria-pressed=true]{background:#91efd4;color:#062b30}
+#photoInfo{position:absolute;bottom:32px;left:10px;z-index:605;background:#09282ef5;padding:10px 14px;border-radius:10px;font-size:12px;max-width:90%;pointer-events:none}
+#street{display:flex;justify-content:space-between;align-items:center;text-decoration:none;background:#113b42;color:#95f5dc;font-weight:650;font-size:14px;padding:10px 12px;border:1px solid #37616a;border-radius:9px;margin-top:12px}
+#street:hover{border-color:#95f5dc}
+.truck-icon{filter:drop-shadow(1px 3px 3px #0009)}
+#key .symbols{margin-top:3px;color:#e8f2f3}
 </style></head>
 <body>
 <aside>
@@ -36,6 +48,13 @@ main{min-width:0;position:relative;background:#bcd4d8}#map{position:absolute;ins
 <div class="row"><label for="area">Road traffic · 12 areas</label><span id="time"></span></div>
 <select id="area"></select>
 <p>Choose an area or tap a road to check traffic nearby.</p>
+<a id="street" target="_blank" rel="noopener noreferrer">Open Google Street View <span>↗</span></a>
+<p>Explore street photos near the selected point where available. Vehicles in photos were there when photographed.</p>
+<section id="gps" aria-label="Logistics vehicles">
+<small>Logistics vehicles · GPS</small>
+<strong id="gpsState">Vehicle locations unavailable</strong>
+<p id="gpsDetail">No verified GPS feed is connected. Vehicle numbers and locations are unknown.</p>
+</section>
 <div id="error" role="alert" hidden></div>
 <section class="card">
 <div class="row"><small id="where">Nearby road</small><button id="check">Refresh</button></div>
@@ -45,16 +64,19 @@ main{min-width:0;position:relative;background:#bcd4d8}#map{position:absolute;ins
 <p id="age">Waiting for TomTom</p>
 </section>
 <details id="incidents" open><summary id="count">Checking road incidents…</summary><div id="events"></div></details>
-<footer><small>Live roads only</small>
-<p>Speeds describe the highlighted road segment. They do not identify trucks, vans or drivers. Checks repeat every two minutes while this page is visible.</p>
-<a id="sim" href="simulation.html">Explore the 3D simulation ↗</a>
-<p>Simulated vehicles in Downtown, Garhoud and Dubai Knowledge Park.</p>
+<footer><small>TomTom · Road conditions</small>
+<p>Speeds and delays are road estimates for all traffic. The blue dot marks the selected location. Red dots mark incident reports.</p>
+<p>Road data refreshes every two minutes while this page is visible. Times show when the data was checked in Dubai.</p>
+<a href="https://docs.tomtom.com/traffic-api/documentation/tomtom-maps/v1/traffic-flow/flow-segment-data" target="_blank" rel="noopener">What the speed reading means ↗</a>
 </footer>
 </aside>
 <main><div id="map" aria-label="Dubai traffic map"></div>
+<div id="views" role="group" aria-label="Map view"><button id="roads" aria-pressed="true">Traffic</button><button id="photos" aria-pressed="false">Aerial detail</button></div>
+<div id="photoInfo" hidden>Archived imagery · Vehicles in photos are not live</div>
 <div id="key"><span style="--c:#70db73">Free</span><span style="--c:#ffa63f">Slow</span><span style="--c:#f45a52">Heavy</span><div id="tiles">Traffic overlay loading…</div></div>
 </main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="vehicle-reports.js?v=1"></script>
 <script>
 'use strict';
 const zones=[
@@ -72,6 +94,7 @@ function warning(msg){el('error').hidden=!msg;el('error').textContent=msg}
 function clock(){
  el('time').textContent=local.format(Date.now())+' GST';
  if(checked)el('age').textContent='Checked '+local.format(checked)+' GST · '+Math.floor((Date.now()-checked)/1000)+'s ago';
+ if(overlay&&Date.now()-tileTime>every+20000){overlay.remove();overlay=null;el('tiles').textContent='Traffic overlay expired'}
  if(deadline&&Date.now()>deadline){
    deadline=0;clearReadings();el('age').textContent='Update overdue';el('speed').textContent='Stale reading';el('count').textContent='Reports expired';
    if(overlay){overlay.remove();overlay=null}el('tiles').textContent='Traffic overlay expired';
@@ -88,16 +111,38 @@ async function json(path,query,signal){
  if(!r.ok)throw Error(String(r.status));
  return r.json();
 }
+let aerial=false,imagery,previousZoom;
+function switchView(next){
+ if(next===aerial)return;
+ aerial=next;
+ el('roads').setAttribute('aria-pressed',String(!next));
+ el('photos').setAttribute('aria-pressed',String(next));
+ el('key').hidden=next;el('photoInfo').hidden=!next;
+ if(next){
+   previousZoom=map.getZoom();
+   overlay?.remove();overlay=null;segment?.remove();group.remove();
+   map.setView(point,18,{animate:false});
+   el('photoInfo').textContent='Loading archived imagery…';
+   let errors=0;
+   imagery=L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:18,zIndex:4,attribution:'Imagery © Esri, Maxar, Earthstar Geographics, GIS User Community'})
+    .on('loading',()=>{errors=0})
+    .on('tileerror',()=>errors++)
+    .on('load',()=>{if(aerial)el('photoInfo').textContent=errors?'Imagery incomplete · Road map underneath':'Archived imagery · Vehicles in photos are not live'})
+    .addTo(map);
+ }else{
+   imagery.remove();group.addTo(map);map.setView(point,previousZoom,{animate:false});refresh(true);
+ }
+}
 function renderFlow(d){
  if(!d||!Number.isFinite(d.currentSpeed)||d.currentSpeed<0||!(d.freeFlowSpeed>0)||!Number.isFinite(d.freeFlowSpeed))throw Error();
  const ratio=d.currentSpeed/d.freeFlowSpeed;
  el('speed').textContent=d.roadClosure?'Road closed':d.currentSpeed+' km/h';
- el('normal').textContent='Free flow '+d.freeFlowSpeed+' km/h'+(d.roadClosure?'':' · '+Math.max(0,Math.round((1-ratio)*100))+'% below free flow');
+ el('normal').textContent='Free flow '+d.freeFlowSpeed+' km/h';
  el('rate').hidden=!!d.roadClosure;el('rate').value=Math.min(1,ratio);
  const delay=d.currentTravelTime-d.freeFlowTravelTime;
- el('note').textContent=d.roadClosure?'Closure reported on this segment':Number.isFinite(delay)?'Segment delay · '+Math.max(0,Math.round(delay))+' seconds':'';
+ el('note').textContent=d.roadClosure?'Closure reported on this segment':Number.isFinite(delay)?'Estimated road delay · '+Math.max(0,Math.round(delay))+' seconds':'';
  const coords=(d.coordinates?.coordinate||[]).filter(c=>Number.isFinite(c.latitude)&&Number.isFinite(c.longitude)).map(c=>[c.latitude,c.longitude]);
- if(map&&coords.length>1)segment=L.polyline(coords,{color:'#1441ad',weight:5,dashArray:'7 6',interactive:false}).addTo(map);
+ if(map&&!aerial&&coords.length>1)segment=L.polyline(coords,{color:'#1441ad',weight:5,dashArray:'7 6',interactive:false}).addTo(map);
  checked=Date.now();clock();
 }
 function renderReports(rows){
@@ -110,12 +155,13 @@ function renderReports(rows){
    if(map&&Number.isFinite(lat)&&Number.isFinite(lng)){
      const tip=document.createElement('span');tip.textContent=line;
      const m=L.circleMarker([lat,lng],{radius:6,weight:2,color:'#fff',fillColor:'#b83415',fillOpacity:1}).addTo(group).bindPopup(tip);
-     btn.onclick=()=>{map.setView([lat,lng],15);m.openPopup()};
+     btn.onclick=()=>{map.setView([lat,lng],aerial?18:15);if(aerial) L.popup().setLatLng([lat,lng]).setContent(tip).openOn(map);else m.openPopup()};
    }else btn.disabled=true;
    el('events').append(btn);
  }
 }
 function tiles(force){
+ if(aerial)return;
  if(!map||!key||overlay&&!force&&Date.now()-tileTime<every)return;
  if(overlay)overlay.remove();
  let errors=0;
@@ -165,13 +211,12 @@ async function refresh(force=false){
 }
 function selectPoint(lat,lng,custom=false){
  point=[+lat.toFixed(6),+lng.toFixed(6)];
- el('where').textContent=custom?'Tapped road · nearby':'Area · nearby road';
+ el('street').href='https://www.google.com/maps/@?api=1&map_action=pano&viewpoint='+encodeURIComponent(point.join(','));
+ el('where').textContent=custom?'TomTom · selected road':'TomTom · nearby road';
  if(custom)el('area').value='pin';
  const dkp=lat>=25.094&&lat<=25.113&&lng>=55.154&&lng<=55.176;
- el('sim').href=dkp?'simulation.html?area=dkp':el('area').value==='9'?'simulation.html#60,42,2400,25,48':'simulation.html';
- el('sim').textContent=dkp?'See simulated vehicles in DKP ↗':'Explore the 3D simulation ↗';
  if(map){
-   if(!custom)map.setView(point,dkp?16:14);
+   if(!custom)map.setView(point,aerial?18:dkp?16:14);
    locationPin.setLatLng(point);
  }
  const u=new URL(location.href);u.hash='';u.searchParams.set('area',custom?'pin':el('area').value);
@@ -182,6 +227,7 @@ function start(){
  if(window.L){
   map=L.map('map',{minZoom:10,maxZoom:18,zoomControl:false,maxBounds:[[24.6,54.65],[25.6,55.85]]});
   L.control.zoom({position:'topright'}).addTo(map);
+  el('photos').onclick=()=>switchView(true);el('roads').onclick=()=>switchView(false);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
   group=L.layerGroup().addTo(map);
   locationPin=L.circleMarker([25.193,55.278],{radius:8,color:'#fff',weight:3,fillColor:'#1148bf',fillOpacity:1,interactive:false}).addTo(map);
@@ -198,6 +244,12 @@ function start(){
  clock();setInterval(clock,1000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){clock();refresh(true)}});
  window.addEventListener('online',()=>refresh(true));
+ window.addEventListener('offline',()=>{
+   ++job;abort?.abort();clearTimeout(timer);deadline=0;clearReadings();
+   overlay?.remove();overlay=null;el('tiles').textContent='Traffic offline';
+   el('age').textContent='Waiting for connection';el('speed').textContent='Offline';el('check').disabled=false;el('count').textContent='Reports unavailable';
+ });
+ if(map&&typeof startVehicleReports==='function')startVehicleReports(map);
 }
 start();
 </script></body></html>
