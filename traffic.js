@@ -1,99 +1,133 @@
-/* TomTom road flow projected into the twin's local east/north coordinates. */
-function createTrafficLayer({THREE, scene, origin, status}) {
-  const [lat0, lon0, metresNorth, metresEast] = origin;
-  const loader = new THREE.TextureLoader();
-  const group = new THREE.Group();
-  scene.add(group);
-  let key = '', enabled = false, lastRequest = '', refreshAt = 0, generation = 0;
-
-  function dispose(mesh) {
-    mesh.geometry.dispose();
-    mesh.material.map.dispose();
-    mesh.material.dispose();
+/* Distance and bearing matching in the same local metres used by the 3D road mesh. */
+function roadFlowIndex(roads) {
+  const cells=new Map(), span=40, id=(x,y)=>x*100000+y;
+  for(const edge of roads){
+    if(edge.tun || edge.flowStart==null)continue;
+    const f=edge.f;
+    for(let i=0;i+5<f.length;i+=3){
+      const x=f[i], y=f[i+1], dx=f[i+3]-x, dy=f[i+4]-y, length=Math.hypot(dx,dy);
+      if(length<.1)continue;
+      const radius=Math.min(10,Math.max(4,edge.w*.5+1));
+      const part={x,y,dx:dx/length,dy:dy/length,length,radius,edge,start:edge.flowStart+i*2};
+      const x0=Math.floor((Math.min(x,x+dx)-radius)/span),x1=Math.floor((Math.max(x,x+dx)+radius)/span);
+      const y0=Math.floor((Math.min(y,y+dy)-radius)/span),y1=Math.floor((Math.max(y,y+dy)+radius)/span);
+      for(let a=x0;a<=x1;a++)for(let b=y0;b<=y1;b++){
+        const k=id(a,b);
+        if(!cells.has(k))cells.set(k,[]);
+        cells.get(k).push(part);
+      }
+    }
   }
-
-  function configure(nextKey, nextEnabled) {
-    key = nextKey;
-    enabled = nextEnabled;
-    generation++;
-    lastRequest = '';
-    refreshAt = 0;
-    for (const mesh of [...group.children]) {
-      group.remove(mesh);
-      dispose(mesh);
+  return function match(x,y,ux,uy,directed){
+    const list=cells.get(id(Math.floor(x/span),Math.floor(y/span)));
+    if(!list)return;
+    let best,score=Infinity;
+    for(const p of list){
+      const dot=ux*p.dx+uy*p.dy;
+      if(Math.abs(dot)<.91 || (directed&&p.edge.o&&dot<0))continue;
+      const rx=x-p.x,ry=y-p.y,t=rx*p.dx+ry*p.dy;
+      if(t<-.5||t>p.length+.5)continue;
+      const offset=Math.abs(rx*p.dy-ry*p.dx);
+      if(offset>p.radius)continue;
+      const cost=offset+25*(1-Math.abs(dot))+(t<0||t>p.length?2:0);
+      if(cost<score){best={p,forward:dot>=0};score=cost}
     }
-    status(enabled ? (key ? 'Loading TomTom traffic…' : 'Enter a TomTom browser API key.') : 'Traffic layer off');
+    return best;
+  };
+}
+
+function paintRoadFlow(tiles,match,attr){
+  const hits=new Map();
+  for(const lines of tiles)for(const {points,level,oneSide} of lines){
+    for(let i=1;i<points.length;i++){
+      const [x,y]=points[i-1],dx=points[i][0]-x,dy=points[i][1]-y,len=Math.hypot(dx,dy);
+      if(len<.1)continue;
+      const n=Math.ceil(len/4);
+      for(let j=0;j<n;j++){
+        const t=(j+.5)/n,m=match(x+t*dx,y+t*dy,dx/len,dy/len,oneSide);
+        if(!m)continue;
+        const {p,forward}=m;
+        let h=hits.get(p);
+        if(!h){h=[0,0,0,0];hits.set(p,h)}
+        if(!oneSide||forward||p.edge.o){h[0]+=level*len/n;h[1]+=len/n}
+        if(!oneSide||!forward||p.edge.o){h[2]+=level*len/n;h[3]+=len/n}
+      }
+    }
   }
-
-  async function loadTile(z, x, y, signal) {
-    const size = 2 ** z;
-    const longitude = column => column / size * 360 - 180;
-    const latitude = row => Math.atan(Math.sinh(Math.PI * (1 - 2 * row / size))) * 180 / Math.PI;
-    const west = (longitude(x) - lon0) * metresEast;
-    const east = (longitude(x + 1) - lon0) * metresEast;
-    const north = (lat0 - latitude(y)) * metresNorth;
-    const south = (lat0 - latitude(y + 1)) * metresNorth;
-    const url = new URL(`https://api.tomtom.com/traffic/map/4/tile/flow/relative0/${z}/${x}/${y}.png`);
-    url.searchParams.set('key', key);
-    url.searchParams.set('tileSize', '512');
-    const response = await fetch(url, {cache: 'no-cache', signal});
-    if (!response.ok) throw new Error('Traffic tile request failed');
-    const objectUrl = URL.createObjectURL(await response.blob());
-    let texture;
-    try {
-      texture = await loader.loadAsync(objectUrl);
-    } finally {
-      URL.revokeObjectURL(objectUrl);
-    }
-    texture.encoding = THREE.sRGBEncoding;
-    const mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(east - west, south - north),
-      new THREE.MeshBasicMaterial({map: texture, transparent: true, alphaTest: 0.02, depthWrite: false})
-    );
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set((west + east) / 2, 1.2, (north + south) / 2);
-    mesh.renderOrder = 2;
-    return mesh;
+  attr.array.fill(0);
+  let count=0;
+  for(const [p,h] of hits){
+    const code=i=>h[i+1]<Math.min(8,p.length*.25)?0:h[i]/h[i+1]>=.8?1:h[i]/h[i+1]>=.4?2:3;
+    const right=code(0),left=code(2);
+    if(!right&&!left)continue;
+    count++;
+    for(let v=p.start;v<p.start+6;v++)attr.setXY(v,right,left);
   }
+  attr.needsUpdate=true;
+  return count;
+}
 
-  async function update(target, distance) {
-    if (!enabled || !key || document.hidden) return;
-    const longitude = lon0 + target.x / metresEast;
-    const latitude = lat0 - target.z / metresNorth;
-    if (longitude < 54.9 || longitude > 55.7 || latitude < 24.8 || latitude > 25.5) {
-      if (lastRequest) configure(key, true);
-      status('Move the map to Dubai to see traffic.');
-      return;
-    }
-    const zoom = Math.max(11, Math.min(15, Math.floor(Math.log2(36000000 / Math.max(1, distance)))));
-    const size = 2 ** zoom;
-    const x = Math.floor((longitude + 180) / 360 * size);
-    const y = Math.floor((1 - Math.asinh(Math.tan(latitude * Math.PI / 180)) / Math.PI) / 2 * size);
-    const request = `${zoom}/${x}/${y}`;
-    if (request === lastRequest && Date.now() < refreshAt) return;
-    lastRequest = request;
-    refreshAt = Date.now() + 120000;
-    const current = ++generation;
-    const signal = AbortSignal.timeout(15000);
-    const tiles = [];
-    for (let row = y - 1; row <= y + 1; row++) {
-      for (let col = x - 1; col <= x + 1; col++) tiles.push(loadTile(zoom, col, row, signal));
-    }
-    const results = await Promise.allSettled(tiles);
-    const meshes = results.filter(result => result.status === 'fulfilled').map(result => result.value);
-    if (current !== generation) {
-      meshes.forEach(dispose);
-      return;
-    }
-    for (const mesh of [...group.children]) {
-      group.remove(mesh);
-      dispose(mesh);
-    }
-    for (const mesh of meshes) group.add(mesh);
-    status(meshes.length === tiles.length ? 'Live road flow · TomTom'
-      : meshes.length ? 'Some traffic tiles unavailable · TomTom'
-      : 'Traffic unavailable · check your TomTom key or connection');
+function createTrafficLayer({roads,attribute,origin,status}){
+  const [lat0,lon0,north,east]=origin;
+  let key='', enabled=false, request='', next=0, controller, decoder, match;
+  function clear(){attribute.array.fill(0);attribute.needsUpdate=true}
+  function configure(k,on){
+    controller?.abort();key=k;enabled=on;request='';next=0;clear();
+    status(!on?'Traffic layer off':k?'Loading TomTom traffic…':'Enter a TomTom browser API key.');
   }
-
-  return {configure, update};
+  async function tile(z,x,y,signal,VectorTile,Pbf){
+    const url=new URL('https://api.tomtom.com/traffic/map/4/tile/flow/relative/'+z+'/'+x+'/'+y+'.pbf');
+    url.searchParams.set('key',key);
+    const response=await fetch(url,{cache:'no-cache',signal});
+    if(!response.ok)throw Error('Flow tile unavailable');
+    const layer=new VectorTile(new Pbf(new Uint8Array(await response.arrayBuffer()))).layers['Traffic flow'];
+    if(!layer)return [];
+    const out=[],size=2**z;
+    for(let i=0;i<layer.length;i++){
+      const f=layer.feature(i),p=f.properties;
+      const level=p.road_closure?0:p.traffic_level;
+      if(f.type!==2||!Number.isFinite(level)||level<0||level>1)continue;
+      for(const line of f.loadGeometry()){
+        const points=line.map(q=>[
+          ((x+q.x/f.extent)/size*360-180-lon0)*east,
+          (Math.atan(Math.sinh(Math.PI*(1-2*(y+q.y/f.extent)/size)))*180/Math.PI-lat0)*north
+        ]);
+        out.push({points,level,oneSide:p.traffic_road_coverage==='one_side'});
+      }
+    }
+    return out;
+  }
+  async function update(target,distance){
+    if(!enabled||!key||document.hidden)return;
+    const lon=lon0+target.x/east,lat=lat0-target.z/north;
+    if(lon<54.9||lon>55.7||lat<24.8||lat>25.5){
+      if(request)configure(key,true);
+      status('Move the map to Dubai to see traffic.');return;
+    }
+    const z=Math.max(11,Math.min(16,Math.floor(Math.log2(36000000/Math.max(1,distance)))));
+    const x=Math.floor((lon+180)/360*2**z),y=Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*2**z);
+    const id=[z,x,y].join('/');
+    if(request===id&&Date.now()<next)return;
+    request=id;next=Date.now()+120000;controller?.abort();
+    const job=controller=new AbortController(),timeout=setTimeout(()=>job.abort(),15000);
+    status('Matching TomTom traffic to roads…');
+    try{
+      decoder??=Promise.all([import('https://cdn.jsdelivr.net/npm/@mapbox/vector-tile@2.0.4/+esm'),import('https://cdn.jsdelivr.net/npm/pbf@4.0.1/+esm')]);
+      const [{VectorTile},{default:Pbf}]=await decoder;
+      if(controller!==job||job.signal.aborted)return;
+      match??=roadFlowIndex(roads);
+      const tasks=[];
+      for(let row=y-1;row<=y+1;row++)for(let col=x-1;col<=x+1;col++)tasks.push(tile(z,col,row,job.signal,VectorTile,Pbf));
+      const results=await Promise.allSettled(tasks);
+      if(controller!==job||job.signal.aborted)return;
+      const valid=results.filter(r=>r.status==='fulfilled').map(r=>r.value);
+      const count=paintRoadFlow(valid,match,attribute);
+      status(!valid.length?'Traffic unavailable · TomTom':!count?'No matched traffic in this view':valid.length<9?'Partial road flow · TomTom':'Live road flow · TomTom');
+    }catch{if(controller===job){decoder=null;clear();status('Road flow unavailable · TomTom')}}
+    finally{
+      clearTimeout(timeout);
+      if(controller===job&&job.signal.aborted){clear();status('Road flow timed out · TomTom')}
+    }
+  }
+  return {configure,update};
 }

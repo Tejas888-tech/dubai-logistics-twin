@@ -199,7 +199,7 @@ select{width:100%;padding:8px 10px;border-radius:8px;background:#15181c;border:1
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="wide.js"></script>
-<script src="traffic.js"></script>
+<script src="traffic.js?v=surface1"></script>
 <script src="road-model.js?v=dkp1"></script>
 <script>
 {
@@ -335,15 +335,24 @@ function buildRoads(){const P3=[],UV=[],AR=[],SK=[],PIL=[];const LW=[3.6,3.6,3.5
   const cum=[0];for(let j=3;j<f.length;j+=3)cum.push(cum[cum.length-1]+Math.hypot(f[j]-f[j-3],f[j+1]-f[j-2]));
   const e={c,l,o,nm,a,b,f,cum,L:cum[cum.length-1]||1,w,lw:LW[c],tun,v:[24,16,16,13,11,9,5][c],slow:0};EDG.push(e);
   NODE[a].out.push([i,1]);if(!o)NODE[b].out.push([i,-1]);
-  if(!tun){ribbon(f,w,P3,UV,AR,[l,w,c<=4?1:0,o],.12+(6-c)*.03,SK);for(let s=20;s<e.L;s+=36){const p=at(e,s,[]);if(p[2]>4)PIL.push(p)}}});
- const g=geoFrom(new Float32Array(P3),null,null,{aUV:new THREE.BufferAttribute(new Float32Array(UV),2),aR:new THREE.BufferAttribute(new Float32Array(AR),4)});g.computeVertexNormals();
- const m=inj(new THREE.MeshLambertMaterial({color:0x8a8b8d}),'attribute vec2 aUV;attribute vec4 aR;varying vec2 vUV;varying vec4 vR;','vUV=aUV;vR=aR;',
-  'varying vec2 vUV;varying vec4 vR;',
+  if(!tun){e.flowStart=P3.length/3;ribbon(f,w,P3,UV,AR,[l,w,c<=4?1:0,o],.12+(6-c)*.03,SK);for(let s=20;s<e.L;s+=36){const p=at(e,s,[]);if(p[2]>4)PIL.push(p)}}});
+ const g=geoFrom(new Float32Array(P3),null,null,{aFlow:new THREE.BufferAttribute(new Uint8Array(P3.length/3*2),2).setUsage(THREE.DynamicDrawUsage),aUV:new THREE.BufferAttribute(new Float32Array(UV),2),aR:new THREE.BufferAttribute(new Float32Array(AR),4)});g.computeVertexNormals();
+ const m=inj(new THREE.MeshLambertMaterial({color:0x8a8b8d}),'attribute vec2 aFlow;varying vec2 vFlow;attribute vec2 aUV;attribute vec4 aR;varying vec2 vUV;varying vec4 vR;','vUV=aUV;vR=aR;vFlow=aFlow;',
+  'varying vec2 vUV;varying vec4 vR;varying vec2 vFlow;',
   `float W=vR.y;float uu=vUV.x*W;float ed=min(uu,W-uu);{float fd=1.-smoothstep(.4,1.6,fwidth(vUV.y));float lw0=W/max(vR.x,1.),lp=fract(uu/lw0),tr=exp(-pow((abs(lp-.5)-.2)/.06,2.));float gr=fract(sin(dot(floor(vec2(uu,vUV.y)*1.7),vec2(127.1,311.7)))*43758.5453),pt=fract(sin(dot(floor(vec2(uu*.12,vUV.y/17.)),vec2(12.9,78.2)))*4375.85);diffuseColor.rgb*=1.-fd*(.035*gr+.06*tr)-.035*step(.8,pt);diffuseColor.rgb*=mix(.9,1.,smoothstep(0.,.6,ed));}float mk=step(.35,ed)*step(ed,.5)*vR.z;float lw=W/max(vR.x,1.);
    for(int k=1;k<8;k++){if(float(k)>=vR.x)break;float dd=abs(uu-lw*float(k));bool ctr=vR.w<.5&&abs(float(k)-vR.x*.5)<.1;mk=max(mk,step(dd,ctr?.12:.07)*(ctr?1.:step(fract(vUV.y/11.),.45))*step(.5,vR.z+.6));}
    float edg=step(.35,ed)*step(ed,.5)*vR.z;vec3 mc=mix(vec3(.96,.96,.94),vec3(.9,.74,.26),edg);diffuseColor.rgb=mix(diffuseColor.rgb,mc,mk*(1.-uWet*.4));diffuseColor.rgb*=1.-uWet*.28;
-   totalEmissiveRadiance+=uNight*vec3(1.,.64,.3)*(.13+.2*vR.z)+mk*uNight*vec3(.12);`);
- m.extensions={derivatives:true};lean(g);roadMesh=new THREE.Mesh(g,m);roadMesh.receiveShadow=true;scene.add(roadMesh);
+   totalEmissiveRadiance+=uNight*vec3(1.,.64,.3)*(.13+.2*vR.z)+mk*uNight*vec3(.12);
+   // The traffic tint is part of the asphalt shader, with no separate plane.
+   float flowCode=vUV.x>.5?vFlow.x:vFlow.y;
+   float axis=vR.w>.5?.5:(vUV.x>.5?.75:.25);
+   float band=vR.w>.5?.24:.13;
+   float aa=min(.08,.55*fwidth(vUV.x));
+   float tint=step(.5,flowCode)*(1.-smoothstep(band-aa,band+aa+.005,abs(vUV.x-axis)))*(1.-.78*mk);
+   vec3 ink=flowCode<1.5?vec3(.025,.60,.20):(flowCode<2.5?vec3(1.,.35,.025):vec3(.98,.045,.045));
+   diffuseColor.rgb=mix(diffuseColor.rgb,ink,tint*.75);
+   totalEmissiveRadiance=mix(totalEmissiveRadiance,ink*(.26+.40*uNight),tint);`);
+ m.extensions={derivatives:true};lean(g,['aFlow']);roadMesh=new THREE.Mesh(g,m);roadMesh.receiveShadow=true;scene.add(roadMesh);
  const sg=geoFrom(new Float32Array(SK));sg.computeVertexNormals();const sk=new THREE.Mesh(sg,new THREE.MeshLambertMaterial({color:0xb9b4aa,side:THREE.DoubleSide}));sk.castShadow=true;scene.add(sk);
  const pg=new THREE.BoxGeometry(1.8,1,1.8);pg.translate(0,.5,0);const pm=inst(pg,new THREE.MeshLambertMaterial({color:0xc4bfb6}),PIL.length,true);PIL.forEach((p,i)=>wM(pm.instanceMatrix.array,i,p[0],0,-p[1],1,0,1,Math.max(.1,p[2]-1.2),1));scene.add(pm);
  /* footpaths */
@@ -603,7 +612,7 @@ function initTraffic() {
   $('#flowLabel').textContent = message;
   trafficStatus = $('#traffic-flow').checked ? message : '';
  };
- liveTraffic = createTrafficLayer({THREE, scene, origin: D.o, status});
+ liveTraffic = createTrafficLayer({roads:EDG,attribute:roadMesh.geometry.attributes.aFlow,origin:D.o,status});
  const form = $('#traffic-key');
  const field = form.elements.namedItem('key');
  const toggle = $('#traffic-flow');
@@ -650,7 +659,7 @@ function buildLayerPanel(){const nS=NODE.filter(n=>n.sig).length,cnt=k=>D.p.filt
  <label class="tg" style="grid-template-columns:30px 1fr"><input type="checkbox" id="traffic-flow"><span>Live traffic flow</span></label>
  <form id="traffic-key" hidden><input name="key" type="password" placeholder="TomTom browser API key" aria-label="TomTom browser API key" autocomplete="off" required><button type="submit">Connect</button></form>
  <p class="n" id="traffic-status" role="status"></p>
- <p class="n" id="traffic-legend" hidden>Green: near free flow · yellow/orange: slow · red: heavy delay or closure</p>
+ <p class="n" id="traffic-legend" hidden>Green · near free flow. Orange · slow. Red · heavy delay or closure. Grey · no matched reading.</p>
  <div class="sec">Moving</div>${T('traffic','<path d="M5 15l2-6h10l2 6v3H5zM7 18v2M17 18v2"/>','Ambient traffic',CARS.length,'simulated')}${T('metro',ICON.metro,'Metro and monorail',TRAINS.length+' trains','simulated')}
  <div class="sec">Streets</div>${T('signals','<rect x="9" y="3" width="6" height="13" rx="2"/><path d="M12 16v5"/>','Traffic lights',nS)}${T('foot','<path d="M8 21l2-8 3 2v6M10 5a1.5 1.5 0 100-.1M13 8l3 3"/>','Footpaths',D.f.length)}${T('streets','<path d="M4 20L10 4M20 20L14 4M12 8v2M12 14v2"/>','Street names','')}
  <div class="sec">Nature</div>${T('trees','<path d="M12 21v-6M6 13a6 6 0 1112 0z"/>','Trees',D.t.length,(D.meta.trees_real||'')?'':'')}
