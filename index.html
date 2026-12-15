@@ -8,72 +8,90 @@
 <meta property="og:title" content="DUBAI LOGISTIC">
 <meta name="theme-color" content="#09282e">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<style>
-*{box-sizing:border-box}body{margin:0;background:#09282e;color:#f4fbfb;font:15px/1.45 system-ui,sans-serif;display:grid;grid-template-columns:350px 1fr;height:100vh;height:100dvh}
-aside{padding:23px;overflow:auto;scrollbar-width:thin}h1{letter-spacing:-.9px;font-size:25px;margin:0 0 18px;display:flex;gap:10px;align-items:center}h1 svg{width:35px}
-small,label{color:#88e7d0;font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase}
-select,button{font:inherit;color:inherit;cursor:pointer;border-radius:9px;border:1px solid #437077;background:#133b42;padding:10px}
-select{width:100%;font-weight:600;margin-top:6px;font-size:15px}button:hover,select:hover{border-color:#70e2c5}button:disabled{opacity:.65;cursor:wait}
-p{margin:7px 0;color:#bbd1d4;font-size:13px}.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
-#check{color:#8df1d4;font-size:13px;padding:7px 10px}#time{font-size:13px}
-.card{margin:17px 0 10px;background:#10343b;border:1px solid #285059;border-radius:14px;padding:15px}
-#speed{font-size:31px;font-weight:650;letter-spacing:-1px;margin:6px 0}#note{color:#a8ebd6}
-meter{width:100%;height:12px;accent-color:#67e5be}#incidents{margin-top:15px;max-height:29vh;overflow:auto}
-summary{font-size:14px;font-weight:600;cursor:pointer;padding:8px 0}
-#events button{text-align:left;width:100%;font-size:13px;margin:4px 0}
-footer{border-top:1px solid #36565d;margin-top:18px;padding-top:12px}
-footer a{color:#94f6dd;display:inline-block;margin:6px 0;font-size:14px}
-main{min-width:0;position:relative;background:#bcd4d8}#map{position:absolute;inset:0}#key{position:absolute;z-index:600;left:14px;bottom:24px;background:#09282eee;padding:10px 13px;font-size:12px;border-radius:10px;pointer-events:none}
-#key span{margin-right:9px}#key span:before{content:"";display:inline-block;width:10px;height:10px;border-radius:100%;background:var(--c);margin-right:5px}
-#tiles{margin-top:4px;color:#cdf8f1}#error{background:#532830;color:white;padding:10px;border-radius:8px;font-size:13px}
-.leaflet-popup-content{color:#0b363d;font-size:14px}.leaflet-control-attribution{font-size:10px}
-@media(max-width:760px){body{display:flex;flex-direction:column;overflow:hidden}main{order:-1;height:45%;flex-shrink:0}aside{padding:14px 17px;flex:1;min-height:0}h1{font-size:20px;margin:0 0 8px}h1 svg{width:28px}.card{margin-top:10px;padding:11px}#speed{font-size:25px;margin:4px 0}#key{bottom:18px;left:6px;padding:6px 9px}#incidents{max-height:none}#events{max-height:180px;overflow:auto}select{font-size:16px}}
-@media(max-height:530px) and (orientation:landscape){body{display:grid;grid-template-columns:295px 1fr}main{order:1;height:100%}}
-#gps{border:1px solid #486263;border-radius:12px;padding:12px 14px;margin:13px 0;background:#102e35}
-#gps strong{font-size:14px;display:block;color:#f1d798}
-#gps p{margin:4px 0 0}
-#gps small{display:block;margin-bottom:5px}
-#views{position:absolute;top:10px;left:10px;z-index:610;background:#08242cf5;border-radius:12px;padding:4px;box-shadow:0 3px 15px #0003}
-#views button{font-size:13px;font-weight:650;background:transparent;border:none;padding:9px 13px}
-#views button[aria-pressed=true]{background:#91efd4;color:#062b30}
-#photoInfo{position:absolute;bottom:32px;left:10px;z-index:605;background:#09282ef5;padding:10px 14px;border-radius:10px;font-size:12px;max-width:90%;pointer-events:none}
-#street{display:flex;justify-content:space-between;align-items:center;text-decoration:none;background:#113b42;color:#95f5dc;font-weight:650;font-size:14px;padding:10px 12px;border:1px solid #37616a;border-radius:9px;margin-top:12px}
-#street:hover{border-color:#95f5dc}
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.css"><style>*{box-sizing:border-box} [hidden]{display:none!important}
+:root{--gold:#e6c58a;--mint:#6ce5d1;--line:#294056;--sub:#a5bbcb;--night:#081521;color-scheme:dark}
+body{margin:0;background:var(--night);color:#f6f7f5;font:14px/1.45 "Segoe UI",system-ui,sans-serif;display:grid;grid-template:76px minmax(0,1fr)/352px 1fr;height:100vh;height:100dvh;overflow:hidden}
+button,select{color:inherit;font:inherit;cursor:pointer;border-radius:9px;background:#122538;border:1px solid var(--line);padding:10px}
+button:hover,select:hover{border-color:var(--gold);color:var(--gold)}button:disabled{cursor:wait;opacity:.6}
+:is(a,button,select,summary):focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+header,.brand,.headRight,.row,#street,#share{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{grid-column:1/-1;padding:0 25px;border-bottom:1px solid #af987549;background:linear-gradient(100deg,#101f2e,#081421 70%);z-index:10}
+.brand svg,h1 b,label,small{color:var(--gold)}h1{font-size:20px;font-weight:700;letter-spacing:2px;line-height:1.3;margin:0}h1 b{font-weight:400}
+label,small,.cityTime{font:600 10.5px/1.5 "Segoe UI",system-ui,sans-serif;letter-spacing:1.6px;text-transform:uppercase}
+h1 small{display:block;font-size:9px;letter-spacing:2.4px;color:var(--sub);margin-top:3px}
+.headRight{gap:25px}.cityTime{color:var(--sub)}#time,#age,.reading{font-variant-numeric:tabular-nums}#time{color:white;font-size:12px}
+#share{padding:8px 16px;font-size:13px;color:var(--gold);border-color:#866f50;background:#e7c88e0b}#share svg{width:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+aside{padding:22px;overflow:auto;scrollbar-width:thin;scrollbar-color:#375069 transparent;border-right:1px solid var(--line);background:linear-gradient(155deg,#0f2132,#081521 64%)}
+.muted,p,footer,#normal{font-size:12px;color:var(--sub)}p{margin:6px 0}select{width:100%;font-size:16px;font-weight:550;margin:7px 0 15px;padding:12px}
+.card{border:1px solid #32505d;border-radius:16px;background:radial-gradient(ellipse at 0 95%,#1d54582e,transparent 72%),#102535;padding:14px 16px}
+#where,#check,#note,footer a,#street{color:var(--mint)}#where{letter-spacing:1px}#check{padding:5px 10px;font-size:12px;border-color:#34635f;background:transparent}
+.reading{margin:9px 0 1px;align-items:baseline}#speed{font-size:clamp(28px,2.5vw,38px);font-weight:600;letter-spacing:-1.3px}#normal{max-width:78px;text-align:right}
+meter{width:100%;height:10px;accent-color:var(--mint)}meter::-webkit-meter-bar{background:#284150;border:0}meter::-webkit-meter-optimum-value{background:linear-gradient(90deg,#32aeb0,#87eed5)}
+#note{font-size:13px;margin-top:10px}#age{margin-bottom:0;font-size:11px}
+#gps,#dxb,footer{margin:18px 0;padding:0 1px 16px;border-bottom:1px solid var(--line)}#gps strong{font-size:14px;display:block;margin-top:6px}#gps strong:before{content:"";display:inline-block;width:7px;height:7px;border:1px solid var(--gold);border-radius:50%;margin-right:8px}
+#gps p{margin-bottom:0}#dxb select{margin-bottom:0}summary{cursor:pointer;font-weight:600;font-size:14px}
+#events{max-height:24vh;overflow:auto;scrollbar-width:thin;margin:10px 0}#events button{display:block;font-size:12px;text-align:left;width:100%;padding:10px 12px 10px 24px;margin:5px 0;background:radial-gradient(circle at 11px 18px,#ff836f 3px,transparent 3.5px),#112437;color:#dfeaf1;line-height:1.6}
+#street{margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;text-decoration:none;font-size:13px}#street:hover{border-color:var(--mint)}
+#error{background:#612d37;padding:10px;margin-bottom:10px;border-radius:10px}
+main{min-width:0;position:relative;isolation:isolate;background:#0b1b2a}#map,#city{position:absolute;inset:0}#city{z-index:500;background:#102332}
+#views,#tools,.legend,#toast{position:absolute;z-index:605;border:1px solid #52647688;border-radius:12px;background:#081623f5;box-shadow:0 5px 23px #0003}
+#views{top:16px;left:16px;padding:4px;display:flex}#views button,#tools button{background:transparent;border:0;font-weight:600;font-size:13px;padding:10px 16px}
+#views button[aria-pressed=true]{background:var(--gold);color:#102234}
+#tools{top:133px;right:10px;overflow:hidden}#tools button{display:block;width:34px;height:36px;padding:0;font-size:22px}#tools #tilt{font-size:12px}
+.legend{left:16px;bottom:30px;padding:11px 15px;pointer-events:none;font-size:12px}
+#cityInfo i,#key span:before{display:inline-block;content:"";width:9px;height:9px;border-radius:100%;margin-right:4px;background:var(--c,var(--mint))}
+#cityInfo .coral{background:#fa785d;margin-left:10px}#key span{margin-right:10px}#tiles,#segmentInfo{display:block;color:#cedee8;margin-top:4px;font-size:11px}
+#toast{bottom:115px;left:16px;padding:12px;max-width:85%}
+.maplibregl-ctrl-group button{width:34px;height:34px}.maplibregl-ctrl-group,.leaflet-control-zoom a{background:#e6edf1!important;color:#081622!important}
+.leaflet-popup-content,.maplibregl-popup-content{color:#092037;font-size:13px}.leaflet-control-attribution,.maplibregl-ctrl-attrib{font-size:10px!important;color:#213e55}
+.sitePin{width:19px;height:19px;border-radius:100%;background:var(--mint);border:3px solid white;box-shadow:0 0 0 6px #4dcab74f,0 2px 12px #081521}
 .truck-icon{filter:drop-shadow(1px 3px 3px #0009)}
-#key .symbols{margin-top:3px;color:#e8f2f3}
+@media(max-width:800px) and (orientation:portrait),(max-width:620px){
+body{grid-template:58px 48dvh minmax(0,1fr)/100%}header{padding:0 14px}.brand svg{width:32px}h1{font-size:15px}h1 small{font-size:7px;letter-spacing:1.8px}.cityTime{display:none}#share{padding:6px 10px}
+main{grid-row:2}aside{grid-row:3;padding:14px 16px;border-top:1px solid var(--line)}select{margin:4px 0 10px;padding:9px}.card{padding:10px 14px}.reading{margin:2px 0}#gps{margin-top:12px}#events{max-height:none}
+#views{top:9px;left:8px}#views button{padding:8px 10px;font-size:12px}.legend{left:8px;bottom:24px;padding:7px 10px;font-size:11px;max-width:82%}#tools{top:122px}#segmentInfo{font-size:10px}
+}
+@media(max-height:530px) and (min-width:621px){body{grid-template:52px 1fr/270px 1fr}#views button{padding:7px}#views{left:6px;top:8px}aside{padding:14px}#tools{top:121px}.legend{padding:6px;left:6px}}
 </style></head>
 <body>
+<header>
+<div class="brand"><svg width="46" height="42" viewBox="0 0 48 44" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 37L12 13L17 26M8 37L13 27M16 37L23 6L29 37M23 6V0M23 19V37M32 37V15L41 24V37M36 24V37M1 41H46"/></svg><h1>DUBAI <b>LOGISTIC</b><small>Supply chain observatory</small></h1></div>
+<div class="headRight"><span class="cityTime">DUBAI &nbsp; / &nbsp; <span id="time"></span></span><button id="share" title="Copy a link to this location"><svg viewBox="0 0 24 24"><path d="M10 14l4-4m-6 2-2 2a4 4 0 005 6l4-4m1-4 2-2a4 4 0 00-5-6L9 8"/></svg><span>Share</span></button></div>
+</header>
 <aside>
-<h1><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#8af3d4"/><path d="M9 31L16 9M31 31L24 9M20 10V15M20 19V23M20 27V32" fill="none" stroke="#09282e" stroke-width="3"/></svg>DUBAI LOGISTIC</h1>
-<div class="row"><label for="area">Road traffic · 12 areas</label><span id="time"></span></div>
+<div class="row"><label for="area">Dubai district</label><span class="muted">12 areas</span></div>
 <select id="area"></select>
-<p>Choose an area or tap a road to check traffic nearby.</p>
-<a id="street" target="_blank" rel="noopener noreferrer">Open Google Street View <span>↗</span></a>
-<p>Explore street photos near the selected point where available. Vehicles in photos were there when photographed.</p>
+<div id="error" role="alert" hidden></div>
+<section class="card">
+<div class="row"><small id="where">TomTom · Nearby road</small><button id="check" title="Refresh traffic">Refresh</button></div>
+<div class="row reading"><div id="speed" role="status">Connecting…</div><div id="normal"></div></div>
+<meter id="rate" hidden min="0" max="1" aria-label="Speed compared to free flow"></meter>
+<p id="note"></p>
+<p id="age">Waiting for TomTom</p>
+</section>
 <section id="gps" aria-label="Logistics vehicles">
 <small>Logistics vehicles · GPS</small>
 <strong id="gpsState">Vehicle locations unavailable</strong>
 <p id="gpsDetail">No verified GPS feed is connected. Vehicle numbers and locations are unknown.</p>
 </section>
-<div id="error" role="alert" hidden></div>
-<section class="card">
-<div class="row"><small id="where">Nearby road</small><button id="check">Refresh</button></div>
-<div id="speed" role="status">Connecting…</div>
-<meter id="rate" hidden min="0" max="1" aria-label="Current speed compared with free flow"></meter>
-<p id="normal"></p><p id="note"></p>
-<p id="age">Waiting for TomTom</p>
-</section>
+<div id="dxb" hidden><label for="terminal">DXB · SyncTwin viewpoints</label><select id="terminal"><option value="">Garhoud road view</option></select><p>Camera only · Road readings follow the selected point.</p></div>
 <details id="incidents" open><summary id="count">Checking road incidents…</summary><div id="events"></div></details>
-<footer><small>TomTom · Road conditions</small>
-<p>Speeds and delays are road estimates for all traffic. The blue dot marks the selected location. Red dots mark incident reports.</p>
-<p>Road data refreshes every two minutes while this page is visible. Times show when the data was checked in Dubai.</p>
-<a href="https://docs.tomtom.com/traffic-api/documentation/tomtom-maps/v1/traffic-flow/flow-segment-data" target="_blank" rel="noopener">What the speed reading means ↗</a>
-</footer>
+<a id="street" target="_blank" rel="noopener noreferrer">Open Google Street View <span>↗</span></a>
+<p>Street and aerial photos are historical. Vehicles in them are not live.</p>
+<footer><small>Data sources</small>
+<p>TomTom estimates speed and delay for all road traffic. Readings refresh every two minutes while visible. Times show when the page checked for updates.</p>
+<p>3D geometry uses OpenStreetMap via OpenFreeMap. Building heights can be approximate. DXB viewpoints are derived from SyncTwin’s airport model.</p>
+<a href="https://docs.tomtom.com/traffic-api/documentation/tomtom-maps/v1/traffic-flow/flow-segment-data" target="_blank" rel="noopener">About TomTom readings ↗</a></footer>
 </aside>
-<main><div id="map" aria-label="Dubai traffic map"></div>
-<div id="views" role="group" aria-label="Map view"><button id="roads" aria-pressed="true">Traffic</button><button id="photos" aria-pressed="false">Aerial detail</button></div>
-<div id="photoInfo" hidden>Archived imagery · Vehicles in photos are not live</div>
-<div id="key"><span style="--c:#70db73">Free</span><span style="--c:#ffa63f">Slow</span><span style="--c:#f45a52">Heavy</span><div id="tiles">Traffic overlay loading…</div></div>
+<main>
+<div id="map" aria-label="Dubai traffic map"></div>
+<div id="city" hidden aria-label="Dubai three-dimensional map"></div>
+<div id="views" role="group" aria-label="Map view"><button id="three" aria-pressed="false">3D City</button><button id="roads" aria-pressed="true">Traffic</button><button id="photos" aria-pressed="false">Aerial detail</button></div>
+<div id="tools" hidden><button id="homeView" title="Recenter on selected location" aria-label="Recenter on selected location">◎</button><button id="rotate" title="Rotate view 45 degrees" aria-label="Rotate 45 degrees">↻</button><button id="tilt" title="Switch between overhead and angled views">2D</button></div>
+<div id="cityInfo" class="legend" hidden><div><i></i> Selected point <i class="coral"></i> Road report</div><span id="segmentInfo">Tap a road to check traffic</span></div>
+<div id="photoInfo" class="legend" hidden>Archived imagery · Vehicles in photos are not live</div>
+<div id="key" class="legend"><span style="--c:#70db73">Free</span><span style="--c:#ffa63f">Slow</span><span style="--c:#f45a52">Heavy</span><div id="tiles">Traffic overlay loading…</div></div>
+<div id="toast" role="status" hidden></div>
 </main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="vehicle-reports.js?v=1"></script>
@@ -101,7 +119,7 @@ function clock(){
  }
 }
 function clearReadings(){
- checked=0;el('normal').textContent='';el('note').textContent='';el('rate').hidden=true;
+ cityAPI?.clear();checked=0;el('normal').textContent='';el('note').textContent='';el('rate').hidden=true;
  el('events').replaceChildren();group?.clearLayers();if(segment){segment.remove();segment=null}
 }
 async function json(path,query,signal){
@@ -111,6 +129,7 @@ async function json(path,query,signal){
  if(!r.ok)throw Error(String(r.status));
  return r.json();
 }
+let cityAPI=null;
 let aerial=false,imagery,previousZoom;
 function switchView(next){
  if(next===aerial)return;
@@ -143,7 +162,7 @@ function renderFlow(d){
  el('note').textContent=d.roadClosure?'Closure reported on this segment':Number.isFinite(delay)?'Estimated road delay · '+Math.max(0,Math.round(delay))+' seconds':'';
  const coords=(d.coordinates?.coordinate||[]).filter(c=>Number.isFinite(c.latitude)&&Number.isFinite(c.longitude)).map(c=>[c.latitude,c.longitude]);
  if(map&&!aerial&&coords.length>1)segment=L.polyline(coords,{color:'#1441ad',weight:5,dashArray:'7 6',interactive:false}).addTo(map);
- checked=Date.now();clock();
+ cityAPI?.flow(coords,d);checked=Date.now();clock();
 }
 function renderReports(rows){
  if(!Array.isArray(rows))throw Error();
@@ -153,15 +172,15 @@ function renderReports(rows){
    const btn=document.createElement('button');btn.textContent=line;
    const [lng,lat]=row.geometry?.coordinates?.flat(Infinity)||[];
    if(map&&Number.isFinite(lat)&&Number.isFinite(lng)){
-     const tip=document.createElement('span');tip.textContent=line;
+     cityAPI?.report(lat,lng,line);const tip=document.createElement('span');tip.textContent=line;
      const m=L.circleMarker([lat,lng],{radius:6,weight:2,color:'#fff',fillColor:'#b83415',fillOpacity:1}).addTo(group).bindPopup(tip);
-     btn.onclick=()=>{map.setView([lat,lng],aerial?18:15);if(aerial) L.popup().setLatLng([lat,lng]).setContent(tip).openOn(map);else m.openPopup()};
+     btn.onclick=()=>{if(cityAPI?.inspect(lat,lng,line))return;map.setView([lat,lng],aerial?18:15);if(aerial) L.popup().setLatLng([lat,lng]).setContent(tip).openOn(map);else m.openPopup()};
    }else btn.disabled=true;
    el('events').append(btn);
  }
 }
 function tiles(force){
- if(aerial)return;
+ if(aerial||cityAPI?.active())return;
  if(!map||!key||overlay&&!force&&Date.now()-tileTime<every)return;
  if(overlay)overlay.remove();
  let errors=0;
@@ -211,7 +230,7 @@ async function refresh(force=false){
 }
 function selectPoint(lat,lng,custom=false){
  point=[+lat.toFixed(6),+lng.toFixed(6)];
- el('street').href='https://www.google.com/maps/@?api=1&map_action=pano&viewpoint='+encodeURIComponent(point.join(','));
+ cityAPI?.select(custom);el('street').href='https://www.google.com/maps/@?api=1&map_action=pano&viewpoint='+encodeURIComponent(point.join(','));
  el('where').textContent=custom?'TomTom · selected road':'TomTom · nearby road';
  if(custom)el('area').value='pin';
  const dkp=lat>=25.094&&lat<=25.113&&lng>=55.154&&lng<=55.176;
@@ -252,4 +271,157 @@ function start(){
  if(map&&typeof startVehicleReports==='function')startVehicleReports(map);
 }
 start();
+</script><script src="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.js"></script><script>(()=>{
+const cameras={"Terminal 2":[55.356946,25.266094,55,52],"Concourse C":[55.354763,25.252362,55,52],"Concourse A":[55.371789,25.243034,55,52],"Concourse D":[55.344259,25.257651,55,52],"Terminal 1":[55.352228,25.248318,55,52],"Terminal 3 · Concourse B":[55.360782,25.2465,55,52]}, terminal=el('terminal'),params=new URL(location.href).searchParams;
+let gl,mode='roads',pin,notice,ready=false,items=[],popup,timeout,valid=false,pendingFlow;
+const coords=()=>[point[1],point[0]],empty=()=>({type:'FeatureCollection',features:[]});
+function toast(t){clearTimeout(notice);el('toast').textContent=t;el('toast').hidden=false;notice=setTimeout(()=>el('toast').hidden=true,4500)}
+function link(){
+ const u=new URL(location.href);u.searchParams.set('view',mode);u.searchParams.delete('release');
+ if(mode==='city'&&terminal.value)u.searchParams.set('camera',terminal.value);else u.searchParams.delete('camera');
+ history.replaceState(null,'',u);return u.href
+}
+el('share').onclick=async()=>{const url=link();try{await navigator.clipboard.writeText(url);toast('Location link copied')}catch{prompt('Copy this link',url)}};
+if(!map){el('views').hidden=true;return}
+const layers=[{id:'land',type:'background',paint:{'background-color':'#102237'}}];
+function add(id,source,type,paint,filter,minzoom=0,layout){
+ layers.push({id,source:'dubai','source-layer':source,type,paint,minzoom,...filter&&{filter},...layout&&{layout}})
+}
+const cls=(...values)=>['in',['get','class'],['literal',values]];
+const scale=(...args)=>['interpolate',['exponential',1.7],['zoom'],...args];
+add('green','landcover','fill',{'fill-color':'#17423f','fill-opacity':0.76},cls('grass','wood','wetland'));
+add('park','park','fill',{'fill-color':'#144242','fill-opacity':0.6});
+add('industry','landuse','fill',{'fill-color':'#253448'},cls('industrial','commercial','retail'));
+add('sea','water','fill',{'fill-color':'#087887'});
+add('shore','water','line',{'line-color':'#52c5bd','line-width':1,'line-opacity':0.55});
+add('canal','waterway','line',{'line-color':'#157789','line-width':2});
+add('airport','aeroway','fill',{'fill-color':'#43576b'},['==',['geometry-type'],'Polygon']);
+add('runway','aeroway','line',{'line-color':'#8999aa','line-width':scale(11,1,16,15)},['==',['geometry-type'],'LineString']);
+const road=(id,color,width,filter,min=0)=>add(id,'transportation','line',{'line-width':width,'line-color':color},filter,min,{'line-join':'round','line-cap':'round'});
+let arterial=cls('motorway','trunk','primary'),secondary=cls('secondary','tertiary'),minor=cls('minor','service','residential','unclassified','living_street');
+road('local','#3b5066',scale(12,.6,16,4,19,32),minor,12);
+road('streets','#83909c',scale(11,.4,16,6,19,46),secondary);
+road('street-bed','#344458',scale(11,.1,16,4,19,41),secondary);
+road('glow','#775c39',scale(11,1.3,16,12,19,84),arterial);
+road('gilded','#e5ba78',scale(11,.9,16,9,19,78),arterial);
+road('asphalt','#354452',scale(11,.1,16,6,19,71),arterial);
+add('markings','transportation','line',{'line-color':'#f8ead1','line-width':scale(15,.3,19,1.6),'line-dasharray':[5,6]},arterial,15);
+add('rail','transportation','line',{'line-color':'#94b2c5','line-dasharray':[3,3],'line-width':1},cls('rail','transit'),13);
+const height=['to-number',['get','render_height'],5];
+add('towers','building','fill-extrusion',{'fill-extrusion-height':height,'fill-extrusion-base':['to-number',['get','render_min_height'],0],'fill-extrusion-color':['interpolate',['linear'],height,0,'#375069',12,'#577790',35,'#88aabb',90,'#b5ced1',160,'#e2d8b9',300,'#f6c677'],'fill-extrusion-vertical-gradient':true},null,12.8);
+function label(id,src,size,min,filter,kind){
+ const l={'text-field':['coalesce',['get','name:en'],['get','name:latin'],['get','name']],'text-font':['Noto Sans Regular'],'text-size':size,'text-padding':10,'text-max-width':11};
+ if(kind==='road')Object.assign(l,{'symbol-placement':'line','symbol-spacing':400});
+ add(id,src,'symbol',{'text-color':kind==='road'?'#ecd9b6':'#eff8ff','text-halo-color':'#091b30','text-halo-width':1.7},filter,min,l)
+}
+label('roads-label','transportation_name',12,13,cls('motorway','primary','trunk','secondary','tertiary'),'road');
+label('landmarks','poi',12,15,cls('attraction','hospital','university','mall','airport','museum','stadium','college','harbor','railway','hotel'));
+label('areas','place',15,9,cls('city','town','suburb','neighbourhood','quarter'));
+const style={version:8,glyphs:'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',light:{anchor:'viewport',position:[1.5,213,42],color:'#fff5e2',intensity:.47},sources:{dubai:{type:'vector',url:'https://tiles.openfreemap.org/planet',attribution:'© <a href="https://openfreemap.org">OpenFreeMap</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}},layers};
+function home(duration=750){
+ terminal.value='';gl.easeTo({center:coords(),zoom:el('area').value==='9'?(innerWidth<700?14.4:14.85):el('area').value==='11'?16:15.1,bearing:-28,pitch:49,duration});link()
+}
+function facade(name,panel,glass,lit){
+ const c=document.createElement('canvas');c.width=c.height=128;
+ const ctx=c.getContext('2d');ctx.fillStyle=panel;ctx.fillRect(0,0,128,128);
+ for(let y=0;y<16;y++)for(let x=0;x<16;x++){
+   let n=((x*257+y*67+x*y*71)%117);
+   ctx.fillStyle=n<19?lit:glass;
+   ctx.fillRect(x*8,y*8,7,6);
+   ctx.fillStyle='rgba(255,255,255,'+(n/900)+')';ctx.fillRect(x*8,y*8,7,5)
+ }
+ gl.addImage(name,ctx.getImageData(0,0,128,128),{pixelRatio:3});
+}
+for(const name of Object.keys(cameras).sort().reverse())terminal.add(new Option(name,name));
+terminal.onchange=()=>{
+ if(!terminal.value)return home();
+ const [lon,lat,bearing,pitch]=cameras[terminal.value];
+ gl.easeTo({center:[lon,lat],bearing,pitch,zoom:16.3,duration:900});link()
+};
+function clear(){
+ items=[];pendingFlow=null;popup?.remove();if(ready){for(const id of ['route','reports'])gl.getSource(id)?.setData(empty())}
+ el('segmentInfo').textContent='Tap a road to check traffic'
+}
+function inspect(lat,lng,line){
+ if(mode!=='city')return false;
+ popup?.remove();gl.easeTo({center:[lng,lat],zoom:16,duration:550});
+ popup=new maplibregl.Popup({offset:12}).setLngLat([lng,lat]).setText(line).addTo(gl);return true
+}
+function flow(path,d){
+ if(mode!=='city'||path.length<2)return;
+ if(!ready){pendingFlow=[path,d];return}
+ gl.getSource('route').setData({type:'Feature',geometry:{type:'LineString',coordinates:path.map(p=>[p[1],p[0]])},properties:{}});
+ el('segmentInfo').textContent='Turquoise line · '+(d.roadClosure?'Road closed':d.currentSpeed+' km/h road estimate')+' · TomTom'
+}
+function report(lat,lng,line){
+ if(mode!=='city')return;
+ items.push({type:'Feature',properties:{line},geometry:{type:'Point',coordinates:[lng,lat]}});
+ if(ready)gl.getSource('reports').setData({type:'FeatureCollection',features:items})
+}
+function select(custom){
+ el('dxb').hidden=mode!=='city'||el('area').value!=='10';
+ terminal.value='';
+ if(mode!=='city')return;
+ pin.setLngLat(coords());if(!custom)home();else {map.setView(point,16);link()}
+}
+function failed(){
+ clearTimeout(timeout);if(mode==='city')view('roads');
+ el('three').disabled=true;el('three').title='3D requires WebGL and city map access';
+ toast('3D map unavailable. Traffic and aerial views are available.')
+}
+function init(){
+ gl=new maplibregl.Map({container:'city',style,center:coords(),zoom:15.5,pitch:54,bearing:-28,maxPitch:70,minZoom:9,maxZoom:19,maxBounds:[[54.65,24.6],[55.85,25.6]],attributionControl:{compact:true}});
+ gl.addControl(new maplibregl.NavigationControl({visualizePitch:true}),'top-right');
+ let dot=document.createElement('div');dot.className='sitePin';dot.title='Selected location';
+ pin=new maplibregl.Marker({element:dot}).setLngLat(coords()).addTo(gl);
+ gl.on('pitchend',()=>el('tilt').textContent=gl.getPitch()<5?'3D':'2D');
+ gl.on('click',e=>{
+  if(!ready)return;
+  const hit=gl.queryRenderedFeatures(e.point,{layers:['alerts']})[0];
+  if(hit){const [lng,lat]=hit.geometry.coordinates;inspect(lat,lng,hit.properties.line);return}
+  selectPoint(e.lngLat.lat,e.lngLat.lng,true);
+ });
+ gl.on('webglcontextlost',failed);
+ gl.on('sourcedata',e=>{if(e.sourceId==='dubai'&&e.sourceDataType==='content'&&e.tile)valid=true});
+ gl.once('load',()=>{
+  facade('glass','#82969f','#3b617c','#e7d7ad');
+  facade('champagne','#dec28f','#927755','#ffe9ae');
+  gl.setFilter('towers',['<',height,45]);
+  for(const [id,min,max] of [['glass',45,145],['champagne',145,2000]]){
+   gl.addLayer({id,source:'dubai','source-layer':'building',type:'fill-extrusion',minzoom:12.8,filter:['all',['>=',height,min],['<',height,max]],paint:{'fill-extrusion-height':height,'fill-extrusion-base':['to-number',['get','render_min_height'],0],'fill-extrusion-pattern':id,'fill-extrusion-vertical-gradient':true}},'roads-label')
+  }
+  gl.addSource('route',{type:'geojson',data:empty()});
+  gl.addSource('reports',{type:'geojson',data:empty()});
+  gl.addLayer({id:'highlight',type:'line',source:'route',paint:{'line-color':'#52ffdf','line-width':5,'line-opacity':.95}},'towers');
+  gl.addLayer({id:'alerts',type:'circle',source:'reports',paint:{'circle-color':'#fa785d','circle-radius':6,'circle-stroke-width':2,'circle-stroke-color':'#fff5de'}});
+  ready=true;
+  if(mode==='city'){
+   if(pendingFlow)flow(...pendingFlow);
+   gl.getSource('reports').setData({type:'FeatureCollection',features:items});
+  }
+ });
+ timeout=setTimeout(()=>{if(mode==='city'&&(!ready||(!valid&&!gl.querySourceFeatures('dubai',{sourceLayer:'transportation'}).length)))failed()},20000);
+}
+function view(v){
+ const city=v==='city';mode=v;
+ el('city').hidden=el('tools').hidden=el('cityInfo').hidden=!city;
+ el('dxb').hidden=!city||el('area').value!=='10';
+ el('map').style.visibility=city?'hidden':'visible';
+ switchView(v==='photos');
+ el('key').hidden=v!=='roads';
+ for(const [id,target] of [['three','city'],['photos','photos'],['roads','roads']])el(id).setAttribute('aria-pressed',String(v===target));
+ if(city){
+  overlay?.remove();overlay=null;
+  try{if(!gl)init();gl.resize();pin.setLngLat(coords());home(0)}catch(e){failed();return}
+ }else{map.invalidateSize();map.setView(point,v==='photos'?18:el('area').value==='11'?16:14)}
+ link();refresh()
+}
+cityAPI={clear,select,flow,report,inspect,active:()=>mode==='city'};
+el('homeView').onclick=()=>home();el('rotate').onclick=()=>gl.rotateTo(gl.getBearing()+45);
+el('tilt').onclick=()=>gl.easeTo({pitch:gl.getPitch()<5?54:0});
+el('three').onclick=()=>view('city');el('photos').onclick=()=>view('photos');el('roads').onclick=()=>view('roads');
+const initial=params.get('view');
+view(['roads','photos'].includes(initial)?initial:'city');
+if(mode==='city'&&!el('dxb').hidden&&Object.hasOwn(cameras,params.get('camera'))){terminal.value=params.get('camera');terminal.onchange()}
+})();
 </script></body></html>
