@@ -52,6 +52,13 @@ main{grid-row:2}aside{grid-row:3;padding:14px 16px;border-top:1px solid var(--li
 #views{top:9px;left:8px}#views button{padding:8px 10px;font-size:12px}.legend{left:8px;bottom:24px;padding:7px 10px;font-size:11px;max-width:82%}#tools{top:122px}#segmentInfo{font-size:10px}
 }
 @media(max-height:530px) and (min-width:621px){body{grid-template:52px 1fr/270px 1fr}#views button{padding:7px}#views{left:6px;top:8px}aside{padding:14px}#tools{top:121px}.legend{padding:6px;left:6px}}
+
+#lights{position:absolute;z-index:606;bottom:34px;right:12px;display:flex;gap:3px;background:#081623ed;border:1px solid #52647688;border-radius:11px;padding:4px}
+#tools[hidden]+#lights{display:none}
+#lights button{border:0;background:transparent;font-size:12px;font-weight:650;padding:9px 13px}
+#lights button[aria-pressed=true]{background:#e6c58a;color:#081521}
+@media(max-width:900px){#lights{bottom:auto;right:9px;top:243px;flex-direction:column;padding:2px}#lights button{font-size:11px;padding:7px 4px}}
+@media(max-height:450px){#lights{top:65px;left:8px;right:auto;bottom:auto;flex-direction:row}}
 </style></head>
 <body>
 <header>
@@ -80,7 +87,7 @@ main{grid-row:2}aside{grid-row:3;padding:14px 16px;border-top:1px solid var(--li
 <p>Street and aerial photos are historical. Vehicles in them are not live.</p>
 <footer><small>Data sources</small>
 <p>TomTom estimates speed and delay for all road traffic. Readings refresh every two minutes while visible. Times show when the page checked for updates.</p>
-<p>3D geometry uses OpenStreetMap via OpenFreeMap. Building heights can be approximate. DXB viewpoints are derived from SyncTwin’s airport model.</p>
+<p>3D geometry uses OpenStreetMap via OpenFreeMap. Heights are approximate. PBR materials and daylight are illustrative. Select Lite for lower graphics load. DXB viewpoints are derived from SyncTwin’s airport model.</p>
 <a href="https://docs.tomtom.com/traffic-api/documentation/tomtom-maps/v1/traffic-flow/flow-segment-data" target="_blank" rel="noopener">About TomTom readings ↗</a></footer>
 </aside>
 <main>
@@ -88,6 +95,7 @@ main{grid-row:2}aside{grid-row:3;padding:14px 16px;border-top:1px solid var(--li
 <div id="city" hidden aria-label="Dubai three-dimensional map"></div>
 <div id="views" role="group" aria-label="Map view"><button id="three" aria-pressed="false">3D City</button><button id="roads" aria-pressed="true">Traffic</button><button id="photos" aria-pressed="false">Aerial detail</button></div>
 <div id="tools" hidden><button id="homeView" title="Recenter on selected location" aria-label="Recenter on selected location">◎</button><button id="rotate" title="Rotate view 45 degrees" aria-label="Rotate 45 degrees">↻</button><button id="tilt" title="Switch between overhead and angled views">2D</button></div>
+<div id="lights"><button id="material" title="Toggle physically based materials or lightweight rendering" aria-pressed="true">PBR</button><button id="sunlight" title="Toggle day and dusk lighting" aria-pressed="false">Day</button></div>
 <div id="cityInfo" class="legend" hidden><div><i></i> Selected point <i class="coral"></i> Road report</div><span id="segmentInfo">Tap a road to check traffic</span></div>
 <div id="photoInfo" class="legend" hidden>Archived imagery · Vehicles in photos are not live</div>
 <div id="key" class="legend"><span style="--c:#70db73">Free</span><span style="--c:#ffa63f">Slow</span><span style="--c:#f45a52">Heavy</span><div id="tiles">Traffic overlay loading…</div></div>
@@ -271,7 +279,7 @@ function start(){
  if(map&&typeof startVehicleReports==='function')startVehicleReports(map);
 }
 start();
-</script><script src="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.js"></script><script>(()=>{
+</script><script src="https://cdn.jsdelivr.net/npm/earcut@2.2.4/dist/earcut.min.js"></script><script src="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.js"></script><script>(()=>{
 const cameras={"Terminal 2":[55.356946,25.266094,55,52],"Concourse C":[55.354763,25.252362,55,52],"Concourse A":[55.371789,25.243034,55,52],"Concourse D":[55.344259,25.257651,55,52],"Terminal 1":[55.352228,25.248318,55,52],"Terminal 3 · Concourse B":[55.360782,25.2465,55,52]}, terminal=el('terminal'),params=new URL(location.href).searchParams;
 let gl,mode='roads',pin,notice,ready=false,items=[],popup,timeout,valid=false,pendingFlow;
 const coords=()=>[point[1],point[0]],empty=()=>({type:'FeatureCollection',features:[]});
@@ -369,6 +377,203 @@ function failed(){
  el('three').disabled=true;el('three').title='3D requires WebGL and city map access';
  toast('3D map unavailable. Traffic and aerial views are available.')
 }
+// Direct sun + procedural sky, GGX / Smith / Schlick metallic-roughness renderer.
+function installMaterials(map){
+ const toggle=el('material'),sunButton=el('sunlight');
+ const vertex=`#version 300 es
+ precision highp float;
+ layout(location=0) in vec3 xyz;
+ layout(location=1) in vec3 normal;
+ layout(location=2) in vec3 uvh;
+ uniform mat4 model;
+ out vec3 p,n,tex;
+ void main(){p=xyz;n=normal;tex=uvh;gl_Position=model*vec4(xyz,1.);}`;
+ const fragment=`#version 300 es
+ precision highp float;
+ in vec3 p,n,tex;
+ uniform vec3 eye;
+ uniform float dusk;
+ out vec4 frag;
+ float hash(vec2 q){vec3 v=fract(q.xyx*vec3(.1031,.1030,.0973));v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);}
+ float noise(vec2 a){vec2 i=floor(a),f=fract(a);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
+ float pow5(float x){float x2=x*x;return x2*x2*x;}
+ vec3 sky(vec3 r,float rough){
+   vec3 horizon=mix(vec3(1.,.805,.54),vec3(.64,.27,.17),dusk);
+   vec3 zenith=mix(vec3(.12,.39,.70),vec3(.025,.085,.23),dusk);
+   float stripe=noise(r.xy*14.);
+   vec3 upper=mix(horizon,zenith,smoothstep(-.08,.65,r.z));
+   vec3 lower=vec3(.032,.071,.113)*(.5+stripe);
+   return mix(lower,upper,smoothstep(-.09-rough*.3,.09+rough*.3,r.z-.13*stripe));
+ }
+ void main(){
+   vec3 V=normalize(eye-p),N=normalize(n);if(dot(N,V)<0.)N=-N;
+   vec3 L=normalize(vec3(-.63,.57,mix(.68,.22,dusk))),H=normalize(L+V);
+   float rough=.79,metal=0.,ao=1.;
+   vec3 base=vec3(.42,.45,.46),emission=vec3(0);
+   vec2 uv=tex.xy;
+   float grain=hash(floor(uv*28.))-.5;
+   float footprint=max(.001,max(length(dFdx(uv)),length(dFdy(uv))));
+   float micro=1.-smoothstep(.05,1.8,footprint);
+   if(tex.z<0.){
+     float flecks=noise(uv*3.)-.5;
+     base=vec3(.042,.061,.085)*(.94+.15*flecks+.55*grain*micro);
+     rough=.88+grain*.13;N=normalize(N+vec3(grain,flecks,0)*micro*.15);
+   }else if(tex.z==0.){
+     base=vec3(.67,.58,.42);metal=.38;rough=.48;
+   }else if(N.z>.9){
+     float joint=min(abs(fract(uv.x/4.)-.5),abs(fract(uv.y/4.)-.5));
+     base=mix(vec3(.22,.29,.34),vec3(.57,.53,.42),smoothstep(25.,180.,tex.z))*(.94+.11*noise(uv*.9)+micro*(grain*.16-.13*(1.-smoothstep(0.,.026,joint))));
+     float seam=1.-smoothstep(.003,.008+min(.08,footprint*.10),joint);
+     base*=.82+.22*noise(uv*.13)-.33*seam*(1.-smoothstep(.45,2.2,footprint));
+     rough=.82+grain*.12;
+   }else{
+     float gold=smoothstep(92.,190.,tex.z),tower=smoothstep(9.,33.,tex.z);
+     vec2 grid=uv/vec2(mix(3.1,1.65,tower),3.65);
+     vec2 border=min(fract(grid),1.-fract(grid));
+     vec2 aa=clamp(fwidth(grid)*.5,.002,.42);
+     vec2 size=mix(vec2(.21,.20),vec2(.043,.061),tower);
+     vec2 mask=smoothstep(size-aa,size+aa,border);
+     float glass=mix(mask.x*mask.y,mix(.32,.80,tower),smoothstep(1.4,5.5,footprint));
+     float pane=hash(floor(grid)+floor(tex.z));
+     vec3 stone=mix(vec3(.32,.35,.37),vec3(.71,.49,.21),gold);
+     vec3 frame=mix(stone, mix(vec3(.32,.43,.53),vec3(.92,.63,.27),gold),tower);
+     vec3 glazing=mix(vec3(.012,.073,.16),vec3(.38,.17,.038),gold);
+     base=mix(frame*(1.+grain*.11*micro),glazing*(.74+.42*pane),glass);
+     metal=mix(.78*tower,.05,glass);
+     rough=mix(.78-.46*tower,.115+.085*pane,glass);
+     N=normalize(N+vec3(-N.y,N.x,0.)*(pane-.5)*.038*glass);
+     ao=mix(.56,1.,smoothstep(0.,28.,p.z))*(1.-.12*glass);
+     emission=vec3(1.,.58,.22)*glass*(.06+dusk*1.4)*smoothstep(.77,.89,pane)*(1.-smoothstep(2.8,7.,footprint));
+     float band=1.-smoothstep(0.03,0.09+footprint*.02,abs(fract(uv.y/14.6)-.5));
+     base+=tower*band*mix(vec3(.18,.24,.32),vec3(.62,.39,.11),gold);
+     emission+=tower*band*gold*dusk*vec3(.31,.14,.04);
+   }
+   float nl=max(dot(N,L),0.),nv=max(dot(N,V),.001),nh=max(dot(N,H),0.),vh=max(dot(V,H),0.);
+   vec3 f0=mix(vec3(.045),base,metal),F=f0+(1.-f0)*pow5(1.-vh);
+   float a=rough*rough,a2=a*a,d=nh*nh*(a2-1.)+1.;
+   float D=a2/(3.141593*d*d+.000001),k=(rough+1.)*(rough+1.)/8.;
+   float vis=.25/((nv*(1.-k)+k)*(nl*(1.-k)+k));
+   vec3 diffuse=(1.-F)*(1.-metal)*base/3.141593;
+   vec3 light=mix(vec3(3.2,2.85,2.36),vec3(3.1,1.46,.55),dusk);
+   vec3 reflected=sky(reflect(-V,N),rough);
+   vec3 fres=f0+(max(vec3(1.-rough),f0)-f0)*pow5(1.-nv);
+   vec3 ambient=base*(1.-metal)*mix(vec3(.46,.61,.79),vec3(.15,.24,.46),dusk)+reflected*fres*(1.-.65*rough);
+   vec3 c=((diffuse+D*vis*F)*light*nl+ambient)*ao+emission;
+   if(abs(N.z)<.9&&tex.z>0.)c*=.67+.65*smoothstep(0.,1.,p.z/tex.z);
+   c=mix(c,vec3(.11,.22,.32),smoothstep(800.,5400.,length(eye-p))*.45);
+   frag=vec4(pow(c/(1.+c),vec3(.454545)),1.);
+ }`;
+ let program,vao,buffer,origin,unit,mesh,buildCount=0,streetCount=0,dirty=false,enabled=true,dusk=0,timer,revision=0;
+ const flat=['towers','glass','champagne'];
+ function visibility(on){for(const id of flat)if(map.getLayer(id))map.setLayoutProperty(id,'visibility',on?'visible':'none')}
+ function fallback(){
+  enabled=false;visibility(true);toggle.disabled=true;toggle.textContent='Lite';sunButton.hidden=true;map.triggerRepaint()
+ }
+ function schedule(){if(!enabled||map.isMoving())return;clearTimeout(timer);timer=setTimeout(rebuild,130)}
+ function rebuild(){
+  if(!enabled||map.isMoving()||el('city').hidden)return;
+  if(map.getZoom()<12.8){buildCount=streetCount=0;return}
+  const anchor=maplibregl.MercatorCoordinate.fromLngLat(map.getCenter()),s=anchor.meterInMercatorCoordinateUnits();
+  const local=c=>{let q=maplibregl.MercatorCoordinate.fromLngLat(c);return [(q.x-anchor.x)/s,(q.y-anchor.y)/s]};
+  const offset=[(anchor.x/s)%4096,(anchor.y/s)%4096];
+  const buildings=map.querySourceFeatures('dubai',{sourceLayer:'building'});
+  if(!buildings.length){visibility(true);buildCount=streetCount=0;return}
+  const mobile=innerWidth<750,cap=mobile?185000:420000;
+  let data=new Float32Array(cap*9),cursor=0;
+  function put(a,z,nx,ny,nz,u,v,h){
+   data[cursor++]=a[0];data[cursor++]=a[1];data[cursor++]=z;
+   data[cursor++]=nx;data[cursor++]=ny;data[cursor++]=nz;
+   data[cursor++]=nz?u+offset[0]:u;data[cursor++]=nz?v+offset[1]:v;data[cursor++]=h
+  }
+  let seen=new Set(),polys=[];
+  const span=map.getBounds(),pad=.002;
+  function inside(a){return a&&a[0]>=span.getWest()-pad&&a[0]<=span.getEast()+pad&&a[1]>=span.getSouth()-pad&&a[1]<=span.getNorth()+pad}
+  for(const f of buildings){
+   const g=f.geometry,h=Number(f.properties.render_height)||5,b=Math.max(0,Number(f.properties.render_min_height)||0);
+   if(h<=b||h>1000||!['Polygon','MultiPolygon'].includes(g.type))continue;
+   for(const rings of g.type==='Polygon'?[g.coordinates]:g.coordinates){
+    const a=rings[0][0];if(!rings[0].some(inside))continue;
+    const key=a.join()+','+rings[0][1].join()+','+h;if(seen.has(key))continue;seen.add(key);
+    const xy=local(a);polys.push({rings,h,b,dist:Math.hypot(...xy)-h})
+   }
+  }
+  polys.sort((a,b)=>a.dist-b.dist);
+  for(const {rings,h,b,dist} of polys){
+   const trim=map.getZoom()>15.45&&dist<700;
+   if(cursor+rings.reduce((a,r)=>a+r.length,0)*9*(trim?18:12)>cap*9)break;
+   let pts=[],holes=[];
+   for(const ring of rings){
+    if(ring.length<4)continue;if(pts.length)holes.push(pts.length);
+    let u=0;
+    for(let j=1;j<ring.length;j++){
+     const a=local(ring[j-1]),c=local(ring[j]),dx=c[0]-a[0],dy=c[1]-a[1],len=Math.hypot(dx,dy);
+     if(len<.01)continue;pts.push(a);
+     const side=(q,z,t)=>put(q,z,-dy/len,dx/len,0,t,z,h);
+     side(a,b,u);side(c,b,u+len);side(c,h,u+len);side(a,b,u);side(c,h,u+len);side(a,h,u);u+=len;
+     if(trim){
+      const edge=(q,z)=>put(q,z,-dy/len,dx/len,0,0,0,0);
+      edge(a,h);edge(c,h);edge(c,h+.52);edge(a,h);edge(c,h+.52);edge(a,h+.52)
+     }
+    }
+   }
+   if(pts.length>=3)for(const i of earcut(pts.flat(),holes,2))put(pts[i],h,0,0,1,...pts[i],h);
+   if(cursor>=cap*9*.88)break
+  }
+  const count=Math.min(Math.floor(cursor/27)*3,cap-cap%3);
+  if(!count){visibility(true);buildCount=streetCount=0;return}
+  if(map.getZoom()>=14.2){
+   const roads=map.querySourceFeatures('dubai',{sourceLayer:'transportation'});
+   for(const f of roads){
+    const half={motorway:4.6,trunk:4,primary:3.7,secondary:2.7,tertiary:2.4,minor:1.7,service:1.25}[f.properties.class];
+    if(!half||f.geometry.type!=='LineString'||f.properties.brunnel==='tunnel')continue;
+    const line=f.geometry.coordinates;
+    for(let j=1;j<line.length&&cursor+54<data.length;j++){
+     if(!inside(line[j])&&!inside(line[j-1]))continue;
+     const a=local(line[j-1]),b=local(line[j]),dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);if(len<.1)continue;
+     const v=(p,t)=>{const q=[p[0]+dy*t*half/len,p[1]-dx*t*half/len];put(q,0,0,0,1,...q,-1)};
+     v(a,-1);v(a,1);v(b,1);v(a,-1);v(b,1);v(b,-1)
+    }
+    if(cursor+54>=data.length)break
+   }
+  }
+  origin=anchor;unit=s;mesh=data.subarray(0,Math.min(cap*9,cursor));buildCount=count;streetCount=Math.max(0,Math.floor(mesh.length/27)*3-count);
+  dirty=true;visibility(false);map.triggerRepaint()
+ }
+ function setup(g){
+  const shader=(type,src)=>{const sh=g.createShader(type);g.shaderSource(sh,src);g.compileShader(sh);if(!g.getShaderParameter(sh,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(sh));return sh};
+  program=g.createProgram();g.attachShader(program,shader(g.VERTEX_SHADER,vertex));g.attachShader(program,shader(g.FRAGMENT_SHADER,fragment));g.linkProgram(program);
+  if(!g.getProgramParameter(program,g.LINK_STATUS))throw Error(g.getProgramInfoLog(program));
+  vao=g.createVertexArray();g.bindVertexArray(vao);buffer=g.createBuffer();g.bindBuffer(g.ARRAY_BUFFER,buffer);
+  for(let i=0;i<3;i++){g.enableVertexAttribArray(i);g.vertexAttribPointer(i,3,g.FLOAT,false,36,i*12)}
+  g.bindVertexArray(null);
+ }
+ function draw(g,args,road){
+  if(!enabled||!buildCount||map.getZoom()<12.8||!program||road&&(!streetCount||map.getZoom()<14.2))return;
+  const c=maplibregl.MercatorCoordinate.fromLngLat(map.getCenter()),m=args.defaultProjectionData.mainMatrix;
+  let mat=new Float32Array(16);
+  for(let i=0;i<4;i++){mat[i+12]=m[i]*origin.x+m[i+4]*origin.y+m[i+12];for(let j=0;j<12;j+=4)mat[i+j]=m[i+j]*unit}
+  const pitch=map.getPitch()*Math.PI/180,bearing=map.getBearing()*Math.PI/180;
+  const dist=map.getContainer().clientHeight*1.5/(512*2**map.getZoom()*unit);
+  g.useProgram(program);g.bindVertexArray(vao);
+  if(dirty){g.bindBuffer(g.ARRAY_BUFFER,buffer);g.bufferData(g.ARRAY_BUFFER,mesh,g.STATIC_DRAW);dirty=false}
+  const loc=k=>g.getUniformLocation(program,k);
+  g.uniformMatrix4fv(loc('model'),false,mat);g.uniform1f(loc('dusk'),dusk);
+  g.uniform3f(loc('eye'),(c.x-origin.x)/unit-dist*Math.sin(pitch)*Math.sin(bearing),(c.y-origin.y)/unit+dist*Math.sin(pitch)*Math.cos(bearing),dist*Math.cos(pitch));
+  g.disable(g.CULL_FACE);g.disable(g.STENCIL_TEST);
+  if(road){g.disable(g.DEPTH_TEST);g.depthMask(false)}else{g.enable(g.DEPTH_TEST);g.depthFunc(g.LEQUAL);g.depthMask(true)}
+  g.drawArrays(g.TRIANGLES,road?buildCount:0,road?streetCount:buildCount);g.bindVertexArray(null)
+ }
+ if(!window.earcut){fallback();return}
+ map.addLayer({id:'pbr-road',type:'custom',renderingMode:'2d',render:(g,args)=>draw(g,args,true)},'markings');
+ map.addLayer({id:'pbr-city',type:'custom',renderingMode:'3d',onAdd:(_,g)=>setup(g),render:(g,args)=>draw(g,args,false)},'roads-label');
+ map.on('moveend',schedule);
+ map.on('resize',schedule);
+ map.on('sourcedata',e=>{if(e.sourceId==='dubai'&&e.sourceDataType==='content'&&e.tile)schedule()});
+ toggle.onclick=()=>{enabled=!enabled;toggle.textContent=enabled?'PBR':'Lite';toggle.setAttribute('aria-pressed',String(enabled));sunButton.hidden=!enabled;visibility(!enabled||!buildCount);if(enabled)schedule();map.triggerRepaint()};
+ sunButton.onclick=()=>{dusk=1-dusk;sunButton.textContent=dusk?'Dusk':'Day';sunButton.setAttribute('aria-pressed',String(!!dusk));map.triggerRepaint()};
+ schedule()
+}
+
 function init(){
  gl=new maplibregl.Map({container:'city',style,center:coords(),zoom:15.5,pitch:54,bearing:-28,maxPitch:70,minZoom:9,maxZoom:19,maxBounds:[[54.65,24.6],[55.85,25.6]],attributionControl:{compact:true}});
  gl.addControl(new maplibregl.NavigationControl({visualizePitch:true}),'top-right');
@@ -394,6 +599,7 @@ function init(){
   gl.addSource('reports',{type:'geojson',data:empty()});
   gl.addLayer({id:'highlight',type:'line',source:'route',paint:{'line-color':'#52ffdf','line-width':5,'line-opacity':.95}},'towers');
   gl.addLayer({id:'alerts',type:'circle',source:'reports',paint:{'circle-color':'#fa785d','circle-radius':6,'circle-stroke-width':2,'circle-stroke-color':'#fff5de'}});
+  try{installMaterials(gl)}catch(err){console.warn('PBR unavailable',err);el('material').disabled=true;el('material').textContent='Lite';el('sunlight').hidden=true}
   ready=true;
   if(mode==='city'){
    if(pendingFlow)flow(...pendingFlow);
